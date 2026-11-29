@@ -128,7 +128,7 @@ id | name | unit | te_symbol | yf_symbol | metals_dev_key
 -- | ---- | ---- | --------- | --------- | ---------------
 GOLD | Gold | USD/troy oz | — | GC=F | —
 COPPER | Copper | USD/lb | copper | HG=F | —
-ALUMINIUM | Aluminium | USD/tonne | aluminum | — | ALUMINUM
+ALUMINIUM | Aluminium | USD/tonne | LMAHDS03:COM | ALI=F | —
 
 `metals_dev_key` stores the metals.dev API key name for commodities sourced from that API (used by `fetch_metals_dev.py`).
 
@@ -159,7 +159,7 @@ by `stockdb/commodity_stats.py` (pure, tested) from the last 420 days:
 ### `GET /api/commodities/live`
 
 Intraday quotes for the commodities with a `yf_symbol` (Yahoo continuous futures,
-about 15 minutes delayed): `{id: {price, prev_close}}`, cached 10 minutes. A quote
+about 15 minutes delayed): `{id: {price, prev_close}}` (`prev_close` is null for thin futures such as TIO=F and JKM=F), cached 10 minutes. A quote
 that is ≤ 0 or more than 1.8× away from the last stored close is dropped. asx-web
 applies these to commodity alerts for price levels, 52-week highs/lows, moving
 averages and changes of a week or more; 1-day changes stay on stored closes
@@ -173,9 +173,9 @@ make "all commodities" alerts fire on noise.
 
 | Source | Frequency | Commodities | Script |
 |--------|-----------|-------------|--------|
-| **yfinance** | Daily (weekdays 21:00 UTC) | Gold, Silver, Platinum, Palladium, WTI-Oil, Brent-Oil (6 total) | `fetch_commodities.py --source yf` |
-| **Trading Economics** | Weekly (Wed 22:00 UTC) | Thermal Coal, Coking Coal, Copper, Aluminium, Zinc, Nickel, Lead, Iron-Ore, Natural-Gas, LNG (Japan-Korea), Lithium, Uranium, Neodymium, Wheat, Corn, Soybeans (16 total) | `fetch_trading_economics.py --all` |
-| **metals.dev API** | Weekly (Sun 22:00 UTC) | Lead, Aluminium, Zinc, Nickel (4 total, free tier: 100 req/month) | `fetch_metals_dev.py` |
+| **yfinance** | Daily (weekdays 21:00 UTC) | Gold, Silver, Platinum, Palladium, Copper, Aluminium (ALI=F), Iron Ore (TIO=F), WTI-Oil, Brent-Oil, Natural Gas, LNG Japan-Korea (JKM=F), Wheat, Corn, Soybeans (14 total) | `fetch_commodities.py --source yf` |
+| **Trading Economics** | Weekly (Wed 22:00 UTC) | Thermal Coal, Coking Coal, Copper, Zinc, Nickel, Lead, Natural-Gas, Lithium, Uranium, Neodymium, Wheat, Corn, Soybeans (13 total; copper, gas and grains also come from yfinance, which takes precedence on shared dates) | `fetch_trading_economics.py --all` |
+| **metals.dev API** | Weekly (Sun 22:00 UTC) | Lead, Zinc, Nickel (3 total, free tier: 100 req/month) | `fetch_metals_dev.py` |
 | **Jupiter Mines** | Weekly (Sat 22:00 UTC) | Manganese (1 total, CNY/mtu, VAT-excluded) | `fetch_manganese.py` |
 
 **Total: 25 commodities** with no source duplication (each commodity sourced from best available API).
@@ -189,10 +189,11 @@ Fetches yfinance OHLCV data. Default source for precious metals and oils.
 - No API key required
 
 #### `fetch_trading_economics.py --db <db> --all`
-Scrapes commodity prices from tradingeconomics.com. Supports 16 commodities with HTML parsing (BeautifulSoup).
-- **Bulk commodities**: coal (thermal), coking-coal, iron-ore
-- **Metals**: copper, aluminum, zinc, nickel, lead
-- **Energy**: natural-gas, liquefied-natural-gas-japan-korea (LNG JKM)
+Scrapes commodity prices from tradingeconomics.com. Supports 13 commodities with HTML parsing (BeautifulSoup).
+- **Bulk commodities**: coal (thermal), coking-coal
+- **Metals**: copper, zinc, nickel, lead
+- **Energy**: natural-gas
+- Aluminium, iron ore and LNG moved to yfinance (ALI=F, TIO=F, JKM=F) in 2026-11 for daily history back to 2010-2014; their scraped rows were replaced by the yfinance backfill. ALI=F is COMEX, ~1.5% above LME
 - **Critical minerals**: lithium (CNY/tonne from Shanghai Metals Market), uranium, neodymium (rare earths, CNY/tonne; history starts 2026-11-27)
 - **Agriculture**: wheat, corn, soybeans
 - Note: oil and brent-oil not supported (pages require JavaScript rendering; use yfinance instead)

@@ -51,19 +51,19 @@ COMMODITIES = [
     {'id': 'PALLADIUM',    'name': 'Palladium',         'unit': 'USD/troy oz', 'te_symbol': 'XPDUSD:CUR',       'yf_symbol': 'PA=F'},
     # Base metals
     {'id': 'COPPER',       'name': 'Copper',            'unit': 'USD/lb',      'te_symbol': 'HG1:COM',          'yf_symbol': 'HG=F'},
-    {'id': 'ALUMINIUM',    'name': 'Aluminium',         'unit': 'USD/tonne',   'te_symbol': 'LMAHDS03:COM',     'yf_symbol': None},
+    {'id': 'ALUMINIUM',    'name': 'Aluminium',         'unit': 'USD/tonne',   'te_symbol': 'LMAHDS03:COM',     'yf_symbol': 'ALI=F'},
     {'id': 'NICKEL',       'name': 'Nickel',            'unit': 'USD/tonne',   'te_symbol': 'LMNIDS03:COM',     'yf_symbol': None},
     {'id': 'ZINC',         'name': 'Zinc',              'unit': 'USD/tonne',   'te_symbol': 'LMZSDS03:COM',     'yf_symbol': None},
     {'id': 'LEAD',         'name': 'Lead',              'unit': 'USD/tonne',   'te_symbol': 'LMPBDS03:COM',     'yf_symbol': None},
     # Bulk commodities (ASX critical)
-    {'id': 'IRON-ORE',     'name': 'Iron Ore',          'unit': 'USD/tonne',   'te_symbol': 'IRONORE:COM',      'yf_symbol': None},
+    {'id': 'IRON-ORE',     'name': 'Iron Ore',          'unit': 'USD/tonne',   'te_symbol': 'IRONORE:COM',      'yf_symbol': 'TIO=F'},
     {'id': 'COKING-COAL',  'name': 'Coal (Coking)',     'unit': 'USD/tonne',   'te_symbol': 'COALCSC:COM',      'yf_symbol': None},
     {'id': 'THERMAL-COAL', 'name': 'Coal (Thermal)',    'unit': 'USD/tonne',   'te_symbol': 'COALAUUS:COM',     'yf_symbol': None},
     # Energy
     {'id': 'WTI-OIL',      'name': 'Crude Oil (WTI)',   'unit': 'USD/bbl',     'te_symbol': 'CL1:COM',          'yf_symbol': 'CL=F'},
     {'id': 'BRENT-OIL',    'name': 'Crude Oil (Brent)', 'unit': 'USD/bbl',     'te_symbol': 'CO1:COM',          'yf_symbol': 'BZ=F'},
     {'id': 'NATURAL-GAS',  'name': 'Natural Gas',       'unit': 'USD/MMBtu',   'te_symbol': 'NG1:COM',          'yf_symbol': 'NG=F'},
-    {'id': 'LNG',          'name': 'LNG (Japan Korea)', 'unit': 'USD/MMBtu',   'te_symbol': 'LNGJKMTF:COM',     'yf_symbol': None},
+    {'id': 'LNG',          'name': 'LNG (Japan Korea)', 'unit': 'USD/MMBtu',   'te_symbol': 'LNGJKMTF:COM',     'yf_symbol': 'JKM=F'},
     # Other metals / minerals
     {'id': 'URANIUM',      'name': 'Uranium',           'unit': 'USD/lb',      'te_symbol': 'URANIUM:COM',      'yf_symbol': None},
     {'id': 'LITHIUM',      'name': 'Lithium',           'unit': 'CNY/tonne',   'te_symbol': 'LITHIUM:COM',      'yf_symbol': None},

@@ -1124,11 +1124,13 @@ def api_commodities_live():
             price, prev = fi.last_price, fi.previous_close
         except Exception:
             return cid, None
-        if not price or price <= 0 or not prev or prev <= 0:
+        if not price or price <= 0:
             return cid, None
         if last and last > 0 and not (1 / _LIVE_MAX_JUMP <= price / last <= _LIVE_MAX_JUMP):
             return cid, None
-        return cid, {'price': float(price), 'prev_close': float(prev)}
+        # Thin futures (TIO=F, JKM=F) have no previous close in fast_info.
+        # It's informational only: 1-day changes use stored closes.
+        return cid, {'price': float(price), 'prev_close': float(prev) if prev and prev > 0 else None}
 
     with ThreadPoolExecutor(max_workers=6) as ex:
         result = {cid: q for cid, q in ex.map(quote, rows) if q}

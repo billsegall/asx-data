@@ -4,8 +4,8 @@
 """
 Fetch commodity prices from Trading Economics.
 
-Supports: coal (thermal), coking-coal, copper, aluminum, zinc, nickel, lead, iron-ore,
-          natural-gas, liquefied-natural-gas-japan-korea, lithium, uranium, wheat, corn, soybeans, neodymium
+Supports: coal (thermal), coking-coal, copper, zinc, nickel, lead,
+          natural-gas, lithium, uranium, wheat, corn, soybeans, neodymium
 (Note: oil and brent-oil are excluded as they're already fetched via yfinance and their TE pages require JavaScript rendering)
 
 Usage: python3 fetch_trading_economics.py --db /path/to/stockdb.db [--commodity COAL] [--all]
@@ -35,17 +35,17 @@ HEADERS = {
 }
 
 # Mapping: Trading Economics slug → (stockdb commodity ID, unit)
+# Aluminium, iron ore and LNG came from here until 2026-11; they now come
+# from Yahoo futures (ALI=F, TIO=F, JKM=F) in fetch_commodities.py, which
+# has daily history back to 2010-2014.
 COMMODITY_MAPPINGS = {
     'coal': ('THERMAL-COAL', 'USD/MT'),
     'coking-coal': ('COKING-COAL', 'USD/MT'),
     'copper': ('COPPER', 'USD/lb'),
-    'aluminum': ('ALUMINIUM', 'USD/MT'),
     'zinc': ('ZINC', 'USD/MT'),
     'nickel': ('NICKEL', 'USD/MT'),
     'lead': ('LEAD', 'USD/MT'),
-    'iron-ore': ('IRON-ORE', 'USD/MT'),
     'natural-gas': ('NATURAL-GAS', 'USD/MMBtu'),
-    'liquefied-natural-gas-japan-korea': ('LNG', 'USD/MMBtu'),
     'lithium': ('LITHIUM', 'CNY/tonne'),
     'uranium': ('URANIUM', 'USD/lb'),
     'wheat': ('WHEAT', 'USc/bushel'),

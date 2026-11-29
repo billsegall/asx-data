@@ -169,6 +169,24 @@ class TestEnrichEndpoint:
             if s['cadence'] == 'weekly':
                 assert s['changes']['1'] is None
 
+    def test_yahoo_backfilled_series_have_history(self):
+        # Aluminium, iron ore and LNG moved from the weekly TE scrape to
+        # Yahoo futures with daily history back to 2010-2014
+        data = _get('/api/commodities/stats')
+        for cid in ('ALUMINIUM', 'IRON-ORE', 'LNG'):
+            if cid not in data:
+                pytest.skip(f'{cid} missing')
+            s = data[cid]
+            assert s['cadence'] == 'daily'
+            assert s['data_start'] < '2015-01-01'
+            assert s['changes']['365'] and s['ma200'] and s['high_52w']
+
+    def test_commodity_live_quotes(self):
+        data = _get('/api/commodities/live')
+        for cid, q in data.items():
+            assert q['price'] > 0
+            assert q['prev_close'] is None or q['prev_close'] > 0
+
     def test_option_carries_expiry(self):
         sym = 'EXROB'   # Elixir Energy option, in asx_options
         info = _get(f'/api/symbol/{sym}')

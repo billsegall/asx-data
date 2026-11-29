@@ -40,9 +40,10 @@ METALS_DEV_API_URL = "https://api.metals.dev/v1/latest"
 
 # Commodity mappings: metals.dev API key (lowercase) → stockdb commodity ID
 # Note: metals.dev uses US spelling (aluminum) while stockdb uses British (ALUMINIUM)
+# Aluminium was here until 2026-11; it now comes from Yahoo (ALI=F, COMEX)
+# daily, and a weekly LME price on a Sunday would sit ~1.5% off that series.
 METAL_MAPPINGS = {
     "lead": "LEAD",
-    "aluminum": "ALUMINIUM",
     "zinc": "ZINC",
     "nickel": "NICKEL",
 }
