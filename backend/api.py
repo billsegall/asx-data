@@ -1197,6 +1197,89 @@ def api_commodity(commodity_id):
     })
 
 
+CRYPTO_STALE_DAYS = 3   # a coin that dropped out of the top N stops updating
+
+
+@app.route('/api/crypto/stats')
+def api_crypto_stats():
+    """Per-coin statistics for crypto alerts, the same shape as
+    /api/commodities/stats (unit 'USD', plus rank). Coins whose latest close is
+    more than CRYPTO_STALE_DAYS old (they dropped out of the top N, so
+    fetch_crypto no longer updates them) are left out."""
+    import commodity_stats  # noqa: PLC0415
+    c = stocks.cursor()
+    try:
+        meta = c.execute('SELECT id, name, rank FROM crypto_meta ORDER BY rank').fetchall()
+        since = int(time.time() - commodity_stats.LOOKBACK_DAYS * 86400)
+        rows = c.execute('SELECT id, date, close FROM crypto_prices WHERE date >= ? ORDER BY id, date',
+                         (since,)).fetchall()
+        starts = dict(c.execute('SELECT id, MIN(date) FROM crypto_prices WHERE close > 0 GROUP BY id'))
+    except Exception:
+        return jsonify({'error': 'crypto tables not available'}), 503
+    by_id = {}
+    for cid, d, p in rows:
+        by_id.setdefault(cid, []).append((d, p))
+    cutoff = (datetime.datetime.now(datetime.timezone.utc).date()
+              - datetime.timedelta(days=CRYPTO_STALE_DAYS)).isoformat()
+    out = {}
+    for cid, name, rank in meta:
+        s = commodity_stats.stats(by_id.get(cid, []))
+        if s is None or s['date'] < cutoff:
+            continue
+        if starts.get(cid):
+            s['data_start'] = datetime.datetime.fromtimestamp(
+                starts[cid], datetime.timezone.utc).date().isoformat()
+        out[cid] = {'id': cid, 'name': name, 'unit': 'USD', 'rank': rank, **s}
+    return jsonify(out)
+
+
+_crypto_live_cache = {'ts': 0, 'data': None}
+_CRYPTO_LIVE_TTL = 10 * 60
+
+
+@app.route('/api/crypto/live')
+def api_crypto_live():
+    """Current USD prices from CoinGecko for coins in crypto_meta, in one
+    request: {id: {price, prev_close}} (prev_close is always None; 1-day
+    changes use stored closes). Cached 10 minutes. A price that is
+    non-positive or more than 1.8x away from the last stored close is left
+    out."""
+    global _crypto_live_cache
+    now = time.time()
+    if now - _crypto_live_cache['ts'] < _CRYPTO_LIVE_TTL and _crypto_live_cache['data'] is not None:
+        return jsonify(_crypto_live_cache['data'])
+    c = stocks.cursor()
+    try:
+        rows = c.execute('''SELECT m.id, m.cg_id,
+                                   (SELECT close FROM crypto_prices p WHERE p.id = m.id ORDER BY date DESC LIMIT 1)
+                            FROM crypto_meta m WHERE m.cg_id IS NOT NULL AND m.cg_id != ''
+                         ''').fetchall()
+    except Exception:
+        return jsonify({'error': 'crypto tables not available'}), 503
+    by_cg = {cg: (cid, last) for cid, cg, last in rows}
+    result = {}
+    try:
+        r = requests.get('https://api.coingecko.com/api/v3/simple/price',
+                         params={'ids': ','.join(by_cg), 'vs_currencies': 'usd'}, timeout=15)
+        r.raise_for_status()
+        prices = r.json()
+    except Exception as e:
+        app.logger.warning(f'crypto live prices failed: {e}')
+        return jsonify({}), 200
+    for cg, q in prices.items():
+        if cg not in by_cg or not isinstance(q, dict):
+            continue
+        cid, last = by_cg[cg]
+        price = q.get('usd')
+        if not price or price <= 0:
+            continue
+        if last and last > 0 and not (1 / _LIVE_MAX_JUMP <= price / last <= _LIVE_MAX_JUMP):
+            continue
+        result[cid] = {'price': float(price), 'prev_close': None}
+    _crypto_live_cache = {'ts': now, 'data': result}
+    return jsonify(result)
+
+
 @app.route('/api/crypto')
 def api_crypto():
     """Top-N crypto coins from crypto_meta with 30-day sparklines."""

@@ -187,6 +187,22 @@ class TestEnrichEndpoint:
             assert q['price'] > 0
             assert q['prev_close'] is None or q['prev_close'] > 0
 
+    def test_crypto_stats(self):
+        import datetime
+        data = _get('/api/crypto/stats')
+        assert 'BTC' in data
+        b = data['BTC']
+        assert b['unit'] == 'USD' and b['rank'] == 1 and b['cadence'] == 'daily'
+        assert b['changes']['365'] and b['ma200'] and b['high_52w']
+        # coins that dropped out of the top N (no longer updated) are left out
+        cutoff = (datetime.date.today() - datetime.timedelta(days=4)).isoformat()
+        assert all(s['date'] >= cutoff for s in data.values())
+
+    def test_crypto_live(self):
+        data = _get('/api/crypto/live')
+        for cid, q in data.items():
+            assert q['price'] > 0 and q['prev_close'] is None
+
     def test_option_carries_expiry(self):
         sym = 'EXROB'   # Elixir Energy option, in asx_options
         info = _get(f'/api/symbol/{sym}')
