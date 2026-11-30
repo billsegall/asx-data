@@ -351,6 +351,16 @@ Populated by `scripts/fetch_crypto.py` (daily 21:30 UTC). First run: `--backfill
 
 `GET /api/crypto` — all coins with 30-day sparklines. `GET /api/crypto/<id>` — full history for one coin.
 
+`GET /api/crypto/stats` — per-coin statistics for asx-web's crypto alerts, the
+same shape as `/api/commodities/stats` (`stockdb/commodity_stats.py` over the
+daily closes) plus `rank`, with `unit` `"USD"`. Coins whose latest close is more
+than 3 days old (dropped out of the top 100, so `fetch_crypto.py` stopped
+updating them) are left out.
+
+`GET /api/crypto/live` — `{id: {price, prev_close: null}}` from one CoinGecko
+`simple/price` request for every coin in `crypto_meta`, cached 10 minutes. A
+price more than 1.8× away from the last stored close is dropped.
+
 ---
 
 ## Currency Pairs (FX)
