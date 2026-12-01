@@ -159,8 +159,11 @@ by `stockdb/commodity_stats.py` (pure, tested) from the last 420 days:
 ### `GET /api/commodities/live`
 
 Intraday quotes for the commodities with a `yf_symbol` (Yahoo continuous futures,
-about 15 minutes delayed): `{id: {price, prev_close}}` (`prev_close` is null for thin futures such as TIO=F and JKM=F), cached 10 minutes. A quote
-that is ≤ 0 or more than 1.8× away from the last stored close is dropped. asx-web
+about 15 minutes delayed): `{id: {price, prev_close}}`, cached 10 minutes. A quote that is ≤ 0, not finite,
+or more than 1.8× away from the last stored close is dropped. Thin futures with
+no previous close (TIO=F iron ore, JKM=F LNG) are dropped too: their last price
+is unreliable (TIO=F once showed 161.91 against daily closes of ~90.7, inside
+the 1.8× bound), so their alerts run on stored closes. asx-web
 applies these to commodity alerts for price levels, 52-week highs/lows, moving
 averages and changes of a week or more; 1-day changes stay on stored closes
 because `prev_close` for continuous futures is unreliable around holidays and rolls.

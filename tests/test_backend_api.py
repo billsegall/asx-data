@@ -185,7 +185,9 @@ class TestEnrichEndpoint:
         data = _get('/api/commodities/live')
         for cid, q in data.items():
             assert q['price'] > 0
-            assert q['prev_close'] is None or q['prev_close'] > 0
+            assert q['prev_close'] > 0
+        # Thin futures (no previous close) give unreliable last prices
+        assert 'IRON-ORE' not in data and 'LNG' not in data
 
     def test_crypto_stats(self):
         import datetime

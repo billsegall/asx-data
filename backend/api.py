@@ -1098,12 +1098,24 @@ _COMMODITY_LIVE_TTL = 10 * 60
 _LIVE_MAX_JUMP = 1.8   # same sanity bound as fetch_trading_economics
 
 
+def _finite_pos(v):
+    """A usable quote number: positive and finite (Yahoo gives NaN or None
+    for thin contracts)."""
+    try:
+        return v is not None and math.isfinite(v) and v > 0
+    except TypeError:
+        return False
+
+
 @app.route('/api/commodities/live')
 def api_commodities_live():
     """Intraday quotes (Yahoo futures, ~15 min delayed) for commodities with a
     yf_symbol: {id: {price, prev_close}}. Cached 10 minutes. A quote that is
     non-positive or more than 1.8x away from the last stored close is left out
-    (bad tick or contract-roll glitch)."""
+    (bad tick or contract-roll glitch). Thin futures with no previous close
+    (TIO=F, JKM=F) are left out too: their fast_info last price is
+    unreliable (TIO=F showed 161.91 against daily closes of ~90.7, 1.785x
+    -- inside the jump bound), so alerts use their stored closes."""
     global _commodity_live_cache
     now = time.time()
     if now - _commodity_live_cache['ts'] < _COMMODITY_LIVE_TTL and _commodity_live_cache['data'] is not None:
@@ -1124,13 +1136,11 @@ def api_commodities_live():
             price, prev = fi.last_price, fi.previous_close
         except Exception:
             return cid, None
-        if not price or price <= 0:
+        if not _finite_pos(price) or not _finite_pos(prev):
             return cid, None
         if last and last > 0 and not (1 / _LIVE_MAX_JUMP <= price / last <= _LIVE_MAX_JUMP):
             return cid, None
-        # Thin futures (TIO=F, JKM=F) have no previous close in fast_info.
-        # It's informational only: 1-day changes use stored closes.
-        return cid, {'price': float(price), 'prev_close': float(prev) if prev and prev > 0 else None}
+        return cid, {'price': float(price), 'prev_close': float(prev)}
 
     with ThreadPoolExecutor(max_workers=6) as ex:
         result = {cid: q for cid, q in ex.map(quote, rows) if q}
