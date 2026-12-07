@@ -29,6 +29,16 @@ VOLUME_CONFIG_FILE = os.path.dirname(DATABASE) + '/volume_config.json'
 
 stocks = stockdb.StockDB(DATABASE, False)
 
+
+@app.teardown_appcontext
+def _close_stockdb(exc):
+    # flask run serves each request on a new thread, and StockDB keeps one
+    # connection per thread, so a finished request's connection was only ever
+    # closed by garbage collection. Python 3.14 collects those late enough
+    # that ~1000 accumulated and the process hit its open-files limit
+    # (EMFILE on every request, 2026-12-07). Close it when the request ends.
+    stocks.close()
+
 # Load volume config
 def _load_volume_config():
     """Load volume bracket configuration from JSON file."""
