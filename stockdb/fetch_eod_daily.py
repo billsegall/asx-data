@@ -18,7 +18,7 @@ Prices are Yahoo's Close (split-adjusted, not dividend-adjusted), matching
 the rest of endofday.
 """
 
-import argparse, datetime, math, sqlite3, sys, time, warnings, logging
+import argparse, datetime, gc, math, sqlite3, sys, time, warnings, logging
 from zoneinfo import ZoneInfo
 import yfinance as yf
 import pandas as pd
@@ -76,6 +76,11 @@ def download_rows(tickers, reverse_map, start_dt, end_dt):
     except Exception as e:
         print(f" error: {e}")
         return None
+    finally:
+        # Each download thread opens its own connection to yfinance's tz cache
+        # (sqlite); Python 3.14 frees them only on a cyclic GC pass, so without
+        # this they pile up across batches past cron's 1024-fd soft limit.
+        gc.collect()
 
     if df is None or df.empty:
         return None
