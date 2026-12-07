@@ -56,9 +56,11 @@ def fetch_ib_prices(symbols: list[str], host: str, port: int) -> dict[str, float
     Returns {symbol: close_price}. Raises on connection failure.
     """
     import asyncio, random
+    # Before the import: eventkit grabs the current loop at import time, and
+    # Python 3.14 no longer creates one implicitly
+    asyncio.set_event_loop(asyncio.new_event_loop())
     from ib_insync import IB, Contract
 
-    asyncio.set_event_loop(asyncio.new_event_loop())
     ib = IB()
     # 1000+ is clear of the ids the backend (100-199) and asx-web (50-999) use
     ib.connect(host, port, clientId=random.randint(1000, 1099), readonly=True, timeout=10)

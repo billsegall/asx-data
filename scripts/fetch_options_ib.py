@@ -16,6 +16,7 @@ Env vars:
 """
 
 import argparse
+import asyncio
 import os
 import re
 import sqlite3
@@ -68,6 +69,8 @@ def main():
     parser.add_argument('--client-id', type=int, default=CLIENT_ID)
     args = parser.parse_args()
 
+    # eventkit grabs the current loop at import time; Python 3.14 no longer creates one implicitly
+    asyncio.set_event_loop(asyncio.new_event_loop())
     try:
         from ib_insync import IB
     except ImportError:
