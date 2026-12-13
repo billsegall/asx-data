@@ -5,7 +5,7 @@
 fetch_financials.py — Fetch annual financial statements from Yahoo Finance.
 
 Stores 4-5 years of annual income statement, balance sheet, and cash flow data
-per symbol. Each (symbol, fiscal_year_end) row is INSERT OR REPLACE, so re-runs
+per symbol. Each (symbol, fiscal_year_end) row is upserted (NULLs never overwrite), so re-runs
 are safe. Complements fetch_fundamentals.py which stores weekly snapshot metrics.
 
 Usage:
@@ -130,16 +130,21 @@ def fetch_symbol(ticker_str):
                     return {str(c.date()): _float(df.loc[k, c]) for c in df.columns}
             return {}
 
-        rev      = val(inc, 'Total Revenue')
+        # Yahoo renamed several rows in late 2026 ('Total Revenue' → 'Operating
+        # Revenue', 'EBITDA' → 'Normalized EBITDA', direct-method cash flow for
+        # some issuers) — keep the old names first, fall back to the new ones.
+        rev      = val(inc, 'Total Revenue', 'Operating Revenue')
         gp       = val(inc, 'Gross Profit')
         oi       = val(inc, 'Operating Income', 'Total Operating Income As Reported')
         ni       = val(inc, 'Net Income')
-        ebitda   = val(inc, 'EBITDA')
-        eps      = val(inc, 'Basic EPS')
+        ebitda   = val(inc, 'EBITDA', 'Normalized EBITDA')
+        eps      = val(inc, 'Basic EPS', 'Diluted EPS')
         int_exp  = val(inc, 'Interest Expense', 'Interest Expense Non Operating')
         tax      = val(inc, 'Tax Provision')
 
-        opcf     = val(cf,  'Operating Cash Flow')
+        opcf     = val(cf,  'Operating Cash Flow',
+                           'Cash Flow From Continuing Operating Activities',
+                           'Cash Flowsfromusedin Operating Activities Direct')
         fcf      = val(cf,  'Free Cash Flow')
         capex    = val(cf,  'Capital Expenditure', 'Purchase Of PPE')
         divpaid  = val(cf,  'Cash Dividends Paid', 'Common Stock Dividend Paid')
@@ -179,14 +184,36 @@ def fetch_symbol(ticker_str):
         return None
 
 
+# Upsert that never overwrites a stored value with NULL: when Yahoo drops or
+# renames a row, a refetch must not wipe history (2026-12-12 run nulled
+# revenue for ~7.7k rows via INSERT OR REPLACE).
 INSERT_SQL = '''
-    INSERT OR REPLACE INTO financials_annual
+    INSERT INTO financials_annual
     (symbol, fiscal_year_end, fetched_at,
      total_revenue, gross_profit, operating_income, net_income, ebitda,
      basic_eps, interest_expense, tax_provision,
      operating_cashflow, free_cashflow, capital_expenditure, dividends_paid,
      total_assets, total_debt, stockholders_equity, cash, total_liabilities)
     VALUES (?,?,?, ?,?,?,?,?,?,?,?, ?,?,?,?, ?,?,?,?,?)
+    ON CONFLICT(symbol, fiscal_year_end) DO UPDATE SET
+        fetched_at = excluded.fetched_at,
+        total_revenue = COALESCE(excluded.total_revenue, total_revenue),
+        gross_profit = COALESCE(excluded.gross_profit, gross_profit),
+        operating_income = COALESCE(excluded.operating_income, operating_income),
+        net_income = COALESCE(excluded.net_income, net_income),
+        ebitda = COALESCE(excluded.ebitda, ebitda),
+        basic_eps = COALESCE(excluded.basic_eps, basic_eps),
+        interest_expense = COALESCE(excluded.interest_expense, interest_expense),
+        tax_provision = COALESCE(excluded.tax_provision, tax_provision),
+        operating_cashflow = COALESCE(excluded.operating_cashflow, operating_cashflow),
+        free_cashflow = COALESCE(excluded.free_cashflow, free_cashflow),
+        capital_expenditure = COALESCE(excluded.capital_expenditure, capital_expenditure),
+        dividends_paid = COALESCE(excluded.dividends_paid, dividends_paid),
+        total_assets = COALESCE(excluded.total_assets, total_assets),
+        total_debt = COALESCE(excluded.total_debt, total_debt),
+        stockholders_equity = COALESCE(excluded.stockholders_equity, stockholders_equity),
+        cash = COALESCE(excluded.cash, cash),
+        total_liabilities = COALESCE(excluded.total_liabilities, total_liabilities)
 '''
 
 

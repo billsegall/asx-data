@@ -190,6 +190,8 @@ Corporate calendar events from Yahoo Finance (ex-dividend dates, earnings dates,
 ### `financials_annual`
 Annual income statement, cash flow, and balance sheet from Yahoo Finance. One row per (symbol, fiscal_year_end).
 
+Written by `scripts/fetch_financials.py` (weekly, Sat). Upsert uses `COALESCE(excluded.col, col)` so a refetch never overwrites a stored value with NULL. Yahoo renamed several rows in late 2026; the fetcher tries old then new names: revenue `Total Revenue`→`Operating Revenue`, EBITDA `EBITDA`→`Normalized EBITDA`, EPS `Basic EPS`→`Diluted EPS`, operating cash flow `Operating Cash Flow`→`Cash Flow From Continuing Operating Activities`→`Cash Flowsfromusedin Operating Activities Direct`.
+
 | Column | Type | Notes |
 |--------|------|-------|
 | `symbol` | `TEXT NOT NULL` | ASX ticker |
