@@ -72,6 +72,9 @@ def main():
 
     start, end = PERIODS[args.period]
     panel = data.load_panel(args.db, cache_dir=args.cache_dir)
+    if 'gap_break' not in panel:
+        sys.exit('panel has no gap_break column: stale cache, bump data.CACHE_VERSION')
+    info = data.panel_info(panel)
     A = tr.Arrays(tr.slice_panel(panel, start, end))
     del panel
     xao = data.load_index(args.db, 'XAO')
@@ -96,7 +99,7 @@ def main():
                'criteria': sum(bool(p) for _, p in crit.values()), **signal_stats(trades)}
         return row, trades, eq, s
 
-    out = {'period': args.period, 'start': start, 'end': end, 'grid': [], 'variants': [], 'splits': [], 'controls': [], 'years': []}
+    out = {'panel': info, 'period': args.period, 'start': start, 'end': end, 'grid': [], 'variants': [], 'splits': [], 'controls': [], 'years': []}
     for model in args.model:
         # 9.2 / 9.4: named variants (core first; its trades feed the splits)
         core_trades = core_eq = core_s = None
@@ -175,7 +178,7 @@ def main():
 
     pcols = ['cagr', 'alpha', 'alpha_t', 'sharpe', 'max_dd', 'pf', 'win_loss', 'trades', 'criteria',
              'signals', 'sig_mean', 'sig_trimmed', 'sig_win', 'sig_pf', 'sig_r']
-    print(f'\n=== {args.period} ({start} → {end}) ===')
+    print(f'\n=== {args.period} ({start} → {end}); data to {info["last_date"]}, cache {info["cache_key"]} ===')
     print('\nVariants (9.2, 9.4):')
     show(out['variants'], ['model', 'variant'] + pcols)
     for model in args.model:

@@ -548,6 +548,11 @@ First results (Dec 2026, gross of costs):
 - Triggers in codes without dividend data do markedly worse (more
   speculative stocks, and unadjusted ex-dividend drops).
 
+Codes passing a $1M/day turnover, $0.50 price and 15-of-20 traded days
+filter: ~57 in 2000, ~250 by 2010, ~500 since 2020. The CLI prints this per
+year with the no-dividend share and the number of codes ending each year.
+
+
 ### Backtest — `trades.py`, `portfolio.py`, `metrics.py`, `config.py`
 
 Two layers. `trades.py` simulates every qualifying trigger on its own, bar
@@ -589,17 +594,17 @@ rows after a break are dropped and a trade open across one exits at the
 last close before it (`data_break`). The biggest remaining winners (APT,
 TPW, PBH in the 2020 rebound; FMG, NVX) are real.
 
-First results (dev, Dec 2026; figures from 2019-04-29 when XJOA starts:
+First results (dev, panel cache v5 with data to 2026-12-16; figures from 2019-04-29 when XJOA starts:
 CAGR +8.0%, Sharpe 0.51, max drawdown −36%):
 
 | Model | Costs | CAGR | Alpha | Sharpe | Max DD | Profit factor | Win/loss | Trades | Criteria met |
 |---|---|---|---|---|---|---|---|---|---|
-| 1 (ATR) | rulebook | −32.9% | −43.6% (t −6.4) | −1.77 | −86% | 0.56 | 2.16 | 1,302 | 1/6 |
-| 1 (ATR) | none | −8.5% | −13.7% (t −2.1) | −0.33 | −48% | 0.84 | 1.47 | 1,214 | 0/6 |
-| 2 (Bollinger) | rulebook | −48.2% | −67.0% (t −12.1) | −4.08 | −95% | 0.54 | 1.37 | 2,028 | 0/6 |
-| 2 (Bollinger) | none | −3.7% | −7.4% (t −1.4) | −0.16 | −33% | 0.99 | 1.34 | 2,417 | 0/6 |
-| 3 (RSI-2) | rulebook | −1.0% | −5.0% (t −1.0) | 0.01 | −35% | 1.13 | 2.17 | 158 | 1/6 |
-| 3 (RSI-2) | none | +1.2% | −2.9% (t −0.6) | 0.15 | −32% | 1.26 | 2.17 | 158 | 1/6 |
+| 1 (ATR) | rulebook | −33.5% | −44.3% (t −6.5) | −1.83 | −86% | 0.55 | 2.17 | 1,304 | 1/6 |
+| 1 (ATR) | none | −7.7% | −12.7% (t −2.0) | −0.29 | −45% | 0.86 | 1.47 | 1,205 | 0/6 |
+| 2 (Bollinger) | rulebook | −48.5% | −67.5% (t −12.2) | −4.13 | −96% | 0.54 | 1.37 | 2,029 | 0/6 |
+| 2 (Bollinger) | none | −3.9% | −7.6% (t −1.4) | −0.18 | −32% | 0.99 | 1.34 | 2,417 | 0/6 |
+| 3 (RSI-2) | rulebook | −2.0% | −6.0% (t −1.3) | −0.06 | −36% | 1.08 | 2.20 | 155 | 1/6 |
+| 3 (RSI-2) | none | +0.2% | −3.9% (t −0.8) | 0.08 | −33% | 1.21 | 2.26 | 155 | 1/6 |
 
 Even with no costs, Models 1 and 2 lose and none beats XJOA, so the entries
 themselves carry no edge (as the signal study found); costs turn that into
@@ -610,7 +615,7 @@ round trips cost ~0.45% before slippage, more than the 0.5% breakeven
 buffer covers, so breakeven exits (a sixth of Model 1's) are net losers.
 Model 3 takes few trades (10% each, long trailing holds), so its result
 swings on a handful of them: the data clean-up alone moved its CAGR from
-+3.8% to −1.0%.
++3.8% to −2.0%.
 
 ### Robustness checks — `analysis/cli/run_strategy_robustness.py`
 
@@ -656,10 +661,9 @@ Findings (Dec 2026):
 
 Conclusion: no model meets the success criteria, no parameter neighbourhood
 or variant rescues one, and the one positive result (Model 3, 2000–2018) is
-explained by survivorship and the exit, not the entry. The 2024+ hold-out
-has not been run; with no candidate rules worth freezing, there's nothing to
-confirm on it yet.
+explained by survivorship and the exit, not the entry. The core rules
+weren't tuned on the development period (only the data guards changed), so
+they can go to the 2024+ hold-out as they are; that run is pending.
 
-Codes passing a $1M/day turnover, $0.50 price and 15-of-20 traded days
-filter: ~57 in 2000, ~250 by 2010, ~500 since 2020. The CLI prints this per
-year with the no-dividend share and the number of codes ending each year.
+Result files record the panel snapshot they came from (`panel`: data end
+date, cache key, cache version, cleaning counts).

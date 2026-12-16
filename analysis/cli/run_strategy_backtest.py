@@ -50,6 +50,9 @@ def main():
 
     start, end = PERIODS[args.period]
     panel = data.load_panel(args.db, cache_dir=args.cache_dir)
+    if 'gap_break' not in panel:
+        sys.exit('panel has no gap_break column: stale cache, bump data.CACHE_VERSION')
+    info = data.panel_info(panel)
     A = tr.Arrays(tr.slice_panel(panel, start, end))
     del panel
 
@@ -99,13 +102,14 @@ def main():
     os.makedirs(args.output_dir, exist_ok=True)
     base = os.path.join(args.output_dir, f'strategy_%s_{args.period}')
     with open(base % 'backtest' + '.json', 'w') as f:
-        json.dump(summary, f, indent=1, default=str)
+        json.dump({'panel': info, 'runs': summary}, f, indent=1, default=str)
     if all_trades:
         pd.concat(all_trades).to_csv(base % 'trades' + '.csv', index=False)
     pd.DataFrame(curves).to_csv(base % 'equity' + '.csv')
 
     # Report
     print(f'\nPeriod {args.period} ({start} → {end}); benchmark {bench_name}; figures over the benchmark window')
+    print(f"Panel: data to {info['last_date']}, cache {info['cache_key']} (v{info['cache_version']})")
     b = next(iter(summary.values())).get('benchmark')
     if b:
         print(f"Benchmark from {b['window_start']}: CAGR {_fmt(b['cagr'], True)}, Sharpe {_fmt(b['sharpe'])}, "

@@ -64,7 +64,7 @@ from . import indicators as ind
 
 log = logging.getLogger(__name__)
 
-CACHE_VERSION = 4
+CACHE_VERSION = 5              # bump whenever build_panel's output changes
 MAX_GAP = 3.0                # overnight ratio beyond which a row is a data break
 MAX_DIVIDEND_FRACTION = 0.5
 WARMUP_CALENDAR_DAYS = 400      # ~270 trading days: covers the 200-day SMA plus its 20-day slope
@@ -305,16 +305,27 @@ def _cache_key(db_path, start, end, symbols, indicators):
     return hashlib.md5(raw.encode()).hexdigest()[:12]
 
 
+def panel_info(df):
+    """The panel snapshot a result was computed from, for result files."""
+    st = df.attrs.get('stats', {})
+    return {'cache_key': df.attrs.get('cache_key'), 'cache_version': CACHE_VERSION,
+            **{k: st.get(k) for k in ('last_date', 'rows', 'symbols', 'dividends_applied',
+                                      'no_trade_rows_reset', 'gap_breaks')}}
+
+
 def load_panel(db_path, start='2000-01-01', end=None, symbols=None, indicators=None,
                cache_dir='analysis/cache'):
     """build_panel, cached as a pickle until endofday or dividends change."""
-    path = os.path.join(cache_dir, f'strategy_panel_{_cache_key(db_path, start, end, symbols, indicators)}.pkl')
+    key = _cache_key(db_path, start, end, symbols, indicators)
+    path = os.path.join(cache_dir, f'strategy_panel_{key}.pkl')
     if os.path.exists(path):
         with open(path, 'rb') as f:
             df = pickle.load(f)
         log.info('Loaded panel from %s (%d rows)', path, len(df))
+        df.attrs['cache_key'] = key
         return df
     df = build_panel(db_path, start, end, symbols, indicators)
+    df.attrs['cache_key'] = key
     os.makedirs(cache_dir, exist_ok=True)
     tmp = path + '.tmp'
     with open(tmp, 'wb') as f:
