@@ -661,9 +661,29 @@ Findings (Dec 2026):
 
 Conclusion: no model meets the success criteria, no parameter neighbourhood
 or variant rescues one, and the one positive result (Model 3, 2000–2018) is
-explained by survivorship and the exit, not the entry. The core rules
-weren't tuned on the development period (only the data guards changed), so
-they can go to the 2024+ hold-out as they are; that run is pending.
+explained by survivorship and the exit, not the entry.
+
+### Hold-out (2024-01-01 → 2026-12-16), run once
+
+The core rules weren't tuned on the development period (only the data
+guards changed), so they went to the hold-out as they were, once, on
+2026-12-16 (commit f1be815; `--period holdout --confirm-holdout`, logged in
+`analysis/results/strategy_holdout_log.json`). XJOA over the period: CAGR
++8.3%, Sharpe 0.70, max drawdown −13%.
+
+| Model | Costs | CAGR | Alpha | Sharpe | Max DD | Profit factor | Win/loss | Trades | Criteria met |
+|---|---|---|---|---|---|---|---|---|---|
+| 1 (ATR) | rulebook | −22.6% | −31.4% (t −3.4) | −1.15 | −63% | 0.66 | 1.99 | 716 | 0/6 |
+| 1 (ATR) | none | +0.9% | −5.0% (t −0.6) | 0.14 | −28% | 1.02 | 1.70 | 681 | 0/6 |
+| 2 (Bollinger) | rulebook | −35.6% | −48.2% (t −7.4) | −2.90 | −73% | 0.60 | 1.27 | 1,452 | 0/6 |
+| 2 (Bollinger) | none | +4.4% | −1.0% (t −0.2) | 0.37 | −22% | 1.06 | 1.47 | 1,431 | 0/6 |
+| 3 (RSI-2) | rulebook | +2.4% | −2.7% (t −0.5) | 0.25 | −18% | 1.17 | 2.16 | 71 | 2/6 |
+| 3 (RSI-2) | none | +4.2% | −0.9% (t −0.2) | 0.40 | −16% | 1.33 | 2.45 | 71 | 2/6 |
+
+The hold-out confirms the development result: Models 1 and 2 lose heavily
+after costs and are about flat before them; Model 3 makes a little but
+trails the index, meeting only the drawdown and win/loss criteria, on 71
+trades (a fifth still open at the end, marked at the last close).
 
 Result files record the panel snapshot they came from (`panel`: data end
 date, cache key, cache version, cleaning counts).
