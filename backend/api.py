@@ -188,6 +188,40 @@ _quote_cache = {}
 _QUOTE_TTL   = 300  # seconds
 
 
+def _yf_quote(yf_sym, ndigits=3):
+    """{price, prev_close, change, change_pct, date} from Yahoo daily bars, or
+    None. price is the last bar's close (live during the session) and
+    prev_close the bar before it, so both come from one series and `date` (the
+    price's session, exchange-local YYYY-MM-DD) says which day the move is
+    for. Not fast_info.previous_close: it takes the second-last day of hourly
+    bars, which until Yahoo's delayed data shows today's first trade (ASX:
+    ~20 minutes after the open) is the day before the last session, so
+    "today's move" was really the previous session's. Unadjusted closes, so
+    prev_close is the price that traded (no dividend adjustment)."""
+    h = yf.Ticker(yf_sym).history(period='5d', interval='1d', auto_adjust=False)
+    if h is None or h.empty or 'Close' not in h:
+        return None
+    closes = h['Close'].dropna()
+    closes = closes[closes > 0]
+    if closes.empty:
+        return None
+    # One bar per session (Yahoo occasionally repeats today's row)
+    days = [ts.date() for ts in closes.index]
+    by_day = {}
+    for d, c in zip(days, closes):
+        by_day[d] = float(c)
+    ordered = sorted(by_day)
+    price = by_day[ordered[-1]]
+    prev = by_day[ordered[-2]] if len(ordered) >= 2 else None
+    return {
+        'price':      round(price, ndigits),
+        'prev_close': round(prev, ndigits) if prev else None,
+        'change':     round(price - prev, ndigits) if prev else None,
+        'change_pct': round((price - prev) / prev * 100, 2) if prev else None,
+        'date':       ordered[-1].isoformat(),
+    }
+
+
 ## Enrichment cache
 
 _enrich_cache = {}
@@ -3891,19 +3925,10 @@ def api_quotes():
                 except Exception:
                     pass
             # Fallback to Yahoo Finance
-            yf_sym = exchanges.yf_ticker(sym)
             try:
-                fi = yf.Ticker(yf_sym).fast_info
-                price = fi.last_price
-                prev  = fi.previous_close
-                if price:
-                    return sym, {
-                        'price':      round(float(price), 4),
-                        'prev_close': round(float(prev), 4) if prev else None,
-                        'change':     round(float(price - prev), 4) if prev else None,
-                        'change_pct': round(float((price - prev) / prev * 100), 2) if prev else None,
-                        'source':     'yf',
-                    }
+                q = _yf_quote(exchanges.yf_ticker(sym), 4)
+                if q:
+                    return sym, {**q, 'source': 'yf'}
             except Exception:
                 pass
             # Final fallback to ASX chart API
@@ -3911,22 +3936,11 @@ def api_quotes():
                 return sym, _fetch_asx(sym)
             except Exception:
                 return sym, None
-        # Non-options: use Yahoo Finance
-        yf_sym = exchanges.yf_ticker(sym)
+        # Non-options: use Yahoo Finance daily bars (see _yf_quote)
         try:
-            fi = yf.Ticker(yf_sym).fast_info
-            price = fi.last_price
-            prev  = fi.previous_close
-            if price:
-                return sym, {
-                    'price':      round(float(price), 3),
-                    'prev_close': round(float(prev), 3) if prev else None,
-                    'change':     round(float(price - prev), 3) if prev else None,
-                    'change_pct': round(float((price - prev) / prev * 100), 2) if prev else None,
-                }
+            return sym, _yf_quote(exchanges.yf_ticker(sym), 3)
         except Exception:
-            pass
-        return sym, None
+            return sym, None
 
     if stale:
         with ThreadPoolExecutor(max_workers=10) as ex:
@@ -4017,22 +4031,13 @@ def api_quote(symbol):
             return jsonify(data)
         abort(503)
 
-    yf_sym = exchanges.yf_ticker(symbol)
     try:
-        fi = yf.Ticker(yf_sym).fast_info
-        price = fi.last_price
-        prev_close = fi.previous_close
-        if not price:
-            abort(503)
-        data = {
-            'symbol':     symbol,
-            'price':      round(float(price), 3),
-            'prev_close': round(float(prev_close), 3) if prev_close else None,
-            'change':     round(float(price - prev_close), 3) if prev_close else None,
-            'change_pct': round(float((price - prev_close) / prev_close * 100), 2) if prev_close else None,
-        }
+        q = _yf_quote(exchanges.yf_ticker(symbol), 3)
     except Exception:
+        q = None
+    if not q:
         abort(503)
+    data = {'symbol': symbol, **q}
 
     _quote_cache[symbol] = (now_ts, data)
     return jsonify(data)

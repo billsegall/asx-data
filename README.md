@@ -140,6 +140,17 @@ LEAD | 1775964665 | 1919.30
 
 Unix timestamps for date; prices in commodity-specific units (see `commodity_meta.unit`).
 
+### `POST /api/quotes`, `GET /api/quote/<symbol>`
+Live share prices (`{"symbols": [...]}`, up to 60; each cached 5 minutes):
+`{SYM: {price, prev_close, change, change_pct, date}}`. Shares come from Yahoo daily
+bars (`_yf_quote`, unadjusted): `price` is the last bar's close (live during the
+session), `prev_close` the bar before it, and `date` the price's session. Not
+yfinance's `fast_info.previous_close`, which until Yahoo's ~20-minute-delayed ASX
+data shows today's first trade is the close *before* the last session, so a "today"
+move was really yesterday's. Callers wanting today's move should check `date`.
+Options try Markit first (`source: "markit"`, no `date`), then Yahoo, then the ASX
+chart API.
+
 ### `GET /api/commodities/stats`
 
 Per-commodity statistics for asx-web's commodity alerts and daily digest, computed
