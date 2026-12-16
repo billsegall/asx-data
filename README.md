@@ -569,7 +569,8 @@ and ablation as a named switch (`VARIANTS`).
 python -m analysis.cli.run_strategy_backtest --db stockdb/stockdb.db \
     [--period dev|secondary] [--model m1 m2 m3] [--variant core no_handoff ... | all]
 python -m analysis.cli.run_strategy_backtest --db stockdb/stockdb.db --model m1 \
-    --trace BHP 2020-03-16     # one trade day by day, to check against a chart
+    --trace APT 2020-03-20     # one trade day by day, to check against a chart
+                               # (Afterpay, the +584% 2020-rebound winner)
 ```
 
 Writes `analysis/results/strategy_backtest_<period>.json` (metrics and

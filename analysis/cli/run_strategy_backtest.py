@@ -6,7 +6,7 @@ Usage (from repo root):
     python -m analysis.cli.run_strategy_backtest --db stockdb/stockdb.db \\
         [--period dev|secondary] [--model m1 m2 m3] [--variant core no_handoff ...]
     python -m analysis.cli.run_strategy_backtest --db stockdb/stockdb.db --model m1 \\
-        --trace BHP 2020-03-16          # one trade day by day (signal date)
+        --trace APT 2020-03-20          # one trade day by day (signal date)
 
 Periods are dev (2019-2023) and secondary (2000-2018) only: the hold-out
 (2024 on) is run separately, once, when the rules are frozen.
