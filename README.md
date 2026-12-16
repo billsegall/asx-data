@@ -507,6 +507,46 @@ python -m analysis.cli.build_strategy_panel --db stockdb/stockdb.db \
 - `load_index(db, 'XAO')` gives an index's closes for the benchmark and
   market regime.
 
+### Benchmark: XJOA
+
+`XJOA` (S&P/ASX 200 Accumulation, Yahoo `^AXJT`, from 2019-04-29) is in
+`endofday` as an index (`symbols.industry = 'Index'`). It's mapped in
+`stockdb/exchanges.py` `yf_index_overrides`, so the nightly
+`fetch_eod_daily.py` keeps it current. `scripts/fetch_index_history.py
+--symbol XJOA` did the backfill and does the same for any other mapped index.
+The All Ordinaries Accumulation Index isn't on Yahoo.
+
+### Signal study — `analysis/strategies/signals.py`
+
+Entry triggers for the rulebook's models (`m1_triggers`, `m2_triggers`,
+`m3_triggers`, flagged on the signal day), `forward_returns` (next day's open
+to the close h days later, to the final close if the code stops trading) and
+`study`: each trigger's excess return over every liquid stock bought on the
+same day, each signal date weighted equally, with a t-stat across dates, split
+by trend filter, market regime (XAO vs its 200-day SMA), turnover and
+dividend coverage.
+
+```bash
+python -m analysis.cli.run_strategy_signals --db stockdb/stockdb.db --period dev|secondary
+```
+
+Writes `analysis/results/strategy_signals_<period>.csv`. Periods: `dev` (signal
+days 2019-01 → 2023-11) and `secondary` (2000-01 → 2018-11); the hold-out
+(2024 on) is deliberately not available here. ~10 s from the cached panel.
+
+First results (Dec 2026, gross of costs):
+- Model 1's trigger (2 ATR below SMA20, then an up-close) underperforms the
+  same-day universe: −1.0% over 20 days in dev (t −4.5), −0.7% in secondary
+  (t −4.1). Waiting for the up-close is worse than buying straight after the
+  stretch.
+- Model 2's (back inside the 2 SD band): −0.8% over 20 days in dev (t −3.8).
+- Model 3's (RSI2 < 10 above SMA200): small positive edge — +0.15% over 5
+  days in dev (t 1.2; RSI2 < 5: +0.32%, t 2.1), larger in the
+  survivorship-biased secondary period (+0.43% over 20 days, t 2.6). Under
+  the ~0.4–0.8% round-trip costs in dev.
+- Triggers in codes without dividend data do markedly worse (more
+  speculative stocks, and unadjusted ex-dividend drops).
+
 Codes passing a $1M/day turnover, $0.50 price and 15-of-20 traded days
 filter: ~57 in 2000, ~250 by 2010, ~500 since 2020. The CLI prints this per
 year with the no-dividend share and the number of codes ending each year.

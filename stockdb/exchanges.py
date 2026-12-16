@@ -44,7 +44,7 @@ EXCHANGES: dict[str, dict] = {
         },
         "default_currency": "AUD",
         "yf_suffix": ".AX",
-        "yf_index_overrides": {"XAO": "^AORD", "XJO": "^AXJO"},
+        "yf_index_overrides": {"XAO": "^AORD", "XJO": "^AXJO", "XJOA": "^AXJT"},  # XJOA: ASX 200 Accumulation
         "ib_exchange": "ASX",
         "ib_currency": "AUD",
         "index_overlay_symbol": "XAO",
