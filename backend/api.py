@@ -1705,6 +1705,141 @@ def api_analysis_backtest():
     return jsonify(reports)
 
 
+## Strategy rulebook backtests (analysis/cli/run_strategy_backtest.py and
+## run_strategy_robustness.py). Periods: dev 2019-2023, secondary 2000-2018,
+## holdout 2024 on (run once). Files are cached in memory by mtime; NaN and
+## inf become null so browsers can parse the JSON.
+
+STRATEGY_PERIODS = {
+    'dev': {'label': 'Development 2019–2023', 'benchmark': 'XJOA'},
+    'secondary': {'label': 'Secondary 2000–2018', 'benchmark': 'XAO + 4%/yr'},
+    'holdout': {'label': 'Hold-out 2024 on', 'benchmark': 'XJOA'},
+}
+_strategy_cache = {}
+
+
+def _clean_json(v):
+    """Replace NaN/inf with None, recursively."""
+    if isinstance(v, float):
+        return None if (math.isnan(v) or math.isinf(v)) else v
+    if isinstance(v, dict):
+        return {k: _clean_json(x) for k, x in v.items()}
+    if isinstance(v, list):
+        return [_clean_json(x) for x in v]
+    return v
+
+
+def _strategy_file(filename, parse):
+    """Parsed (and NaN-cleaned) results file, or None if missing; cached by mtime."""
+    path = os.path.join(ANALYSIS_RESULTS_DIR, filename)
+    try:
+        mtime = os.path.getmtime(path)
+    except OSError:
+        return None
+    hit = _strategy_cache.get(path)
+    if hit and hit[0] == mtime:
+        return hit[1]
+    with open(path, newline='') as f:
+        data = _clean_json(parse(f))
+    _strategy_cache[path] = (mtime, data)
+    return data
+
+
+def _strategy_csv(f):
+    import csv
+    rows = list(csv.reader(f))
+    return {'header': rows[0], 'rows': rows[1:]} if rows else {'header': [], 'rows': []}
+
+
+def _strategy_period():
+    period = request.args.get('period', 'dev')
+    if period not in STRATEGY_PERIODS:
+        abort(400, description=f'period must be one of {", ".join(STRATEGY_PERIODS)}')
+    return period
+
+
+def _to_float(s):
+    try:
+        v = float(s)
+    except (TypeError, ValueError):
+        return None
+    return None if (math.isnan(v) or math.isinf(v)) else v
+
+
+@app.route('/api/analysis/strategy-backtest')
+def api_strategy_backtest():
+    """Summary of every period's runs (metrics, criteria, exit reasons), the
+    hold-out log, and which robustness/trace files exist."""
+    periods = {}
+    for p, meta in STRATEGY_PERIODS.items():
+        bt = _strategy_file(f'strategy_backtest_{p}.json', json.load)
+        if bt is None:
+            continue
+        periods[p] = {**meta, 'panel': bt.get('panel'), 'runs': bt.get('runs', {}),
+                      'robustness': os.path.exists(os.path.join(ANALYSIS_RESULTS_DIR, f'strategy_robustness_{p}.json')),
+                      'traces': os.path.exists(os.path.join(ANALYSIS_RESULTS_DIR, f'strategy_traces_{p}.json'))}
+    if not periods:
+        return jsonify({'error': 'No strategy backtest results available'}), 404
+    return jsonify({'periods': periods,
+                    'holdout_log': _strategy_file('strategy_holdout_log.json', json.load) or []})
+
+
+@app.route('/api/analysis/strategy-backtest/equity')
+def api_strategy_backtest_equity():
+    """Daily equity per run plus the benchmark: {dates, series: {name: [..]}}."""
+    period = _strategy_period()
+    eq = _strategy_file(f'strategy_equity_{period}.csv', _strategy_csv)
+    if eq is None:
+        return jsonify({'error': f'No equity curves for {period}'}), 404
+    names = eq['header'][1:]
+    return jsonify({'dates': [r[0] for r in eq['rows']],
+                    'series': {n: [_to_float(r[i + 1]) for r in eq['rows']] for i, n in enumerate(names)}})
+
+
+@app.route('/api/analysis/strategy-backtest/trades')
+def api_strategy_backtest_trades():
+    """Taken trades of one run (?period=&run=m3:core), oldest first."""
+    period = _strategy_period()
+    run = request.args.get('run', '')
+    tr = _strategy_file(f'strategy_trades_{period}.csv', _strategy_csv)
+    if tr is None:
+        return jsonify({'error': f'No trades for {period}'}), 404
+    h = tr['header']
+    text = {'symbol', 'signal_date', 'entry_date', 'exit_date', 'reason', 'run'}
+    ri = h.index('run')
+    out = [{k: (v if k in text else _to_float(v)) for k, v in zip(h, r)} for r in tr['rows'] if r[ri] == run]
+    if not out:
+        return jsonify({'error': f'No trades for run {run!r} in {period}'}), 404
+    out.sort(key=lambda t: (t['entry_date'], t['symbol']))
+    return jsonify(out)
+
+
+@app.route('/api/analysis/strategy-backtest/trace')
+def api_strategy_backtest_trace():
+    """One trade day by day (?period=&run=&symbol=&signal_date=)."""
+    period = _strategy_period()
+    data = _strategy_file(f'strategy_traces_{period}.json', json.load)
+    if data is None:
+        return jsonify({'error': f'No traces for {period}'}), 404
+    key = '|'.join([request.args.get('run', ''), request.args.get('symbol', '').upper(),
+                    request.args.get('signal_date', '')])
+    t = data['traces'].get(key)
+    if t is None:
+        return jsonify({'error': 'No such trade'}), 404
+    return jsonify({'columns': data['columns'], **t})
+
+
+@app.route('/api/analysis/strategy-robustness')
+def api_strategy_robustness():
+    """Parameter grid, variants, splits, random-entry controls and calendar
+    years for a period (dev or secondary)."""
+    period = _strategy_period()
+    data = _strategy_file(f'strategy_robustness_{period}.json', json.load)
+    if data is None:
+        return jsonify({'error': f'No robustness results for {period}'}), 404
+    return jsonify(data)
+
+
 @app.route('/api/analysis/kronos-backtest')
 def api_analysis_kronos_backtest():
     """Kronos portfolio backtest results."""

@@ -7,6 +7,8 @@ Usage (from repo root):
         [--period dev|secondary] [--model m1 m2 m3] [--variant core no_handoff ...]
     python -m analysis.cli.run_strategy_backtest --db stockdb/stockdb.db --model m1 \\
         --trace APT 2020-03-20          # one trade day by day (signal date)
+    python -m analysis.cli.run_strategy_backtest --db stockdb/stockdb.db \\
+        --period dev --traces           # day-by-day traces of every taken trade
 
 Periods: dev (2019-2023) and secondary (2000-2018). The hold-out (2024 to
 the latest data) needs --confirm-holdout: it's meant to be run once, on
@@ -15,6 +17,10 @@ analysis/results/strategy_holdout_log.json.
 Writes to analysis/results/: strategy_backtest_<period>.json (every run's
 metrics and criteria), strategy_trades_<period>.csv (taken trades),
 strategy_equity_<period>.csv (daily equity per run, with the benchmark).
+--traces re-simulates the trades already in strategy_trades_<period>.csv
+and writes strategy_traces_<period>.json (for the website). It makes no
+decisions, so it's allowed on the hold-out without --confirm-holdout and
+isn't logged as a hold-out run.
 """
 
 import argparse
@@ -44,6 +50,8 @@ def main():
     parser.add_argument('--confirm-holdout', action='store_true',
                         help='allow --period holdout (run once, on frozen rules)')
     parser.add_argument('--trace', nargs=2, metavar=('SYMBOL', 'SIGNAL_DATE'))
+    parser.add_argument('--traces', action='store_true',
+                        help='write day-by-day traces of the trades in strategy_trades_<period>.csv')
     parser.add_argument('--output-dir', default='analysis/results')
     parser.add_argument('--cache-dir', default='analysis/cache')
     args = parser.parse_args()
@@ -54,7 +62,7 @@ def main():
     from analysis.strategies.config import Portfolio, variant
 
     start, end = PERIODS[args.period]
-    if args.period == 'holdout' and not args.confirm_holdout:
+    if args.period == 'holdout' and not args.confirm_holdout and not args.traces:
         sys.exit('The hold-out is run once, on frozen rules: pass --confirm-holdout')
     panel = data.load_panel(args.db, cache_dir=args.cache_dir)
     if 'gap_break' not in panel:
@@ -62,7 +70,7 @@ def main():
     info = data.panel_info(panel)
     if end is None:
         end = info['last_date']
-    if args.period == 'holdout':
+    if args.period == 'holdout' and not args.traces:
         import datetime
         log_path = os.path.join(args.output_dir, 'strategy_holdout_log.json')
         runs = json.load(open(log_path)) if os.path.exists(log_path) else []
@@ -94,6 +102,10 @@ def main():
             print(f'\n{model} {sym} signal {day.date()}: entry {t["entry"]:.4g}, stop {t["stop"]:.4g}, '
                   f'return {100 * t["ret"]:+.1f}%, exit {t["reason"]}')
             print(tr.trace(A, t).to_string(index=False, float_format=lambda x: f'{x:.4g}'))
+        return
+
+    if args.traces:
+        write_traces(A, args.period, args.output_dir)
         return
 
     names = list(VARIANTS) if 'all' in args.variant else args.variant
@@ -160,6 +172,55 @@ def main():
         tot = sum(er.values()) or 1
         print(f'  {run_id:28} ' + ', '.join(f'{k} {100 * v / tot:.0f}%' for k, v in er.items()))
     print(f'\nWrote {base % "backtest"}.json, {base % "trades"}.csv, {base % "equity"}.csv')
+
+
+def _num(v):
+    v = float(v)
+    return None if math.isnan(v) or math.isinf(v) else round(v, 6)
+
+
+def write_traces(A, period, output_dir):
+    """Re-simulate each taken trade in strategy_trades_<period>.csv and write
+    its day-by-day trace to strategy_traces_<period>.json, keyed
+    'run|symbol|signal_date'. Each re-simulated trade is checked against the
+    CSV (exit date and return); mismatches are counted and reported."""
+    import pandas as pd
+    from analysis.strategies import trades as tr
+    from analysis.strategies.config import variant
+
+    path = os.path.join(output_dir, f'strategy_trades_{period}.csv')
+    taken = pd.read_csv(path)
+    wanted = set(zip(taken['symbol'], taken['signal_date']))
+    dates = pd.to_datetime(A.date).strftime('%Y-%m-%d')
+    index = {}
+    for i, (sym, d) in enumerate(zip(A.symbol, dates)):
+        if (sym, d) in wanted:
+            index[(sym, d)] = i
+    cols = ['date', 'day', 'open', 'high', 'low', 'close', 'sma5', 'sma20', 'ema10', 'atr14', 'rsi2', 'event']
+    out, missing, mismatched = {}, 0, 0
+    for run_id, grp in taken.groupby('run'):
+        model, name = run_id.split(':', 1)
+        cfg = variant(model, name)
+        for row in grp.itertuples(index=False):
+            t = index.get((row.symbol, row.signal_date))
+            res = tr.simulate(A, t, cfg) if t is not None else None
+            if not res or 'skipped' in res:
+                missing += 1
+                continue
+            if (str(pd.Timestamp(res['exit_date']).date()) != row.exit_date
+                    or abs(res['ret'] - row.ret) > 1e-9):
+                mismatched += 1
+            df = tr.trace(A, res)
+            df['date'] = pd.to_datetime(df['date']).dt.strftime('%Y-%m-%d')
+            rows = [[r[0], int(r[1])] + [_num(x) for x in r[2:11]] + [r[11]]
+                    for r in df[cols].itertuples(index=False)]
+            out[f'{run_id}|{row.symbol}|{row.signal_date}'] = {
+                'entry': _num(res['entry']), 'stop': _num(res['stop']),
+                'reason': res['reason'], 'ret': _num(res['ret']), 'rows': rows}
+    dest = os.path.join(output_dir, f'strategy_traces_{period}.json')
+    with open(dest, 'w') as f:
+        json.dump({'columns': cols, 'traces': out}, f, separators=(',', ':'))
+    print(f'Wrote {len(out)} traces to {dest}; {missing} not found, {mismatched} differ from the CSV')
 
 
 if __name__ == '__main__':

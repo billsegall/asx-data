@@ -687,3 +687,28 @@ trades (a fifth still open at the end, marked at the last close).
 
 Result files record the panel snapshot they came from (`panel`: data end
 date, cache key, cache version, cleaning counts).
+
+### Website — `/strategies` in asx-web
+
+```bash
+python -m analysis.cli.run_strategy_backtest --db stockdb/stockdb.db \
+    --period dev --traces      # also secondary, holdout
+```
+
+`--traces` re-simulates every taken trade in `strategy_trades_<period>.csv`
+and writes its day-by-day path (OHLC, SMA5/20, EMA10, ATR14, RSI-2, entry
+and exit legs) to `strategy_traces_<period>.json`, checking each against the
+CSV's exit date and return. It makes no decisions, so it runs on the
+hold-out without `--confirm-holdout` and isn't logged as a hold-out run: the
+hold-out traces were regenerated from the recorded trades. ~1 min per period.
+
+The backend serves the result files (NaN as null; `period` is `dev`,
+`secondary` or `holdout`):
+
+| Endpoint | Returns |
+|---|---|
+| `GET /api/analysis/strategy-backtest` | every period's runs (metrics, criteria, exit reasons, panel snapshot) and the hold-out log |
+| `GET /api/analysis/strategy-backtest/equity?period=` | `{dates, series: {run or benchmark: [equity]}}` |
+| `GET /api/analysis/strategy-backtest/trades?period=&run=m3:core` | taken trades of one run |
+| `GET /api/analysis/strategy-backtest/trace?period=&run=&symbol=&signal_date=` | one trade day by day |
+| `GET /api/analysis/strategy-robustness?period=` | grid, variants, splits, controls, calendar years (dev, secondary) |
