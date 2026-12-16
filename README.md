@@ -445,8 +445,9 @@ Populated by the Kronos analysis pipeline on realiti (GPU machine), synced to ha
 Rule-based trading strategy backtests, starting with a friend's "adaptive
 mean-reversion & momentum ride" strategy (three models: ATR stretch,
 Bollinger Band, RSI-2). CPU only — it doesn't import torch, so it runs on
-the server as well as the GPU machine. So far: the price panel and indicators; the
-signal study, trade simulator and portfolio layer come next.
+the server as well as the GPU machine. Rules are in
+`analysis/strategies/RULEBOOK.md`; the 2024+ hold-out stays untouched until
+they're frozen.
 
 ### Price panel — `analysis/strategies/data.py`
 
@@ -546,6 +547,52 @@ First results (Dec 2026, gross of costs):
   the ~0.4–0.8% round-trip costs in dev.
 - Triggers in codes without dividend data do markedly worse (more
   speculative stocks, and unadjusted ex-dividend drops).
+
+### Backtest — `trades.py`, `portfolio.py`, `metrics.py`, `config.py`
+
+Two layers. `trades.py` simulates every qualifying trigger on its own, bar
+by bar (a trade's path doesn't depend on its size): entry at the next open,
+intraday stops from the previous close (a gap fills at the open), close-based
+exits at the next traded open, the hand-off to the momentum phase, partial
+exits (Model 2's half at the midline), slippage (0.2% / 0.4% per fill by
+turnover), delisted codes out at their final close, and the period end as a
+hard cut. `portfolio.py` then runs a daily loop over those trades: $100k,
+1% of equity at risk to the stop (Model 3: a flat 10%), max 10% per position
+and 10 positions, ranking by trigger depth, one position per code, 5-day
+re-entry wait after a loss, $10 brokerage per fill. `metrics.py` gives CAGR,
+Sharpe, Sortino, max drawdown, alpha/beta against the benchmark (XJOA in dev,
+XAO + 4%/yr in secondary), trade statistics and the author's six success
+criteria. `config.py` has each model's settings, with every rulebook variant
+and ablation as a named switch (`VARIANTS`).
+
+```bash
+python -m analysis.cli.run_strategy_backtest --db stockdb/stockdb.db \
+    [--period dev|secondary] [--model m1 m2 m3] [--variant core no_handoff ... | all]
+python -m analysis.cli.run_strategy_backtest --db stockdb/stockdb.db --model m1 \
+    --trace BHP 2020-03-16     # one trade day by day, to check against a chart
+```
+
+Writes `analysis/results/strategy_backtest_<period>.json` (metrics and
+criteria per run), `strategy_trades_<period>.csv` and
+`strategy_equity_<period>.csv`. ~4 s from the cached panel. Tests check each
+exit rule on hand-built price paths, that changing later bars changes
+nothing earlier (no look-ahead), and that a fixed-horizon mode reproduces the
+signal study's forward returns exactly.
+
+First results (dev, core rules, Dec 2026; XJOA from 2019-04-29: CAGR +8.0%,
+Sharpe 0.51, max drawdown −36%):
+
+| Model | CAGR | Alpha | Sharpe | Max DD | Profit factor | Win/loss | Trades | Criteria met |
+|---|---|---|---|---|---|---|---|---|
+| 1 (ATR) | −29.9% | −37.8% (t −3.7) | −1.17 | −82% | 0.56 | 2.21 | 1,307 | 1/6 |
+| 2 (Bollinger) | −48.2% | −66.6% (t −10.1) | −3.64 | −95% | 0.51 | 1.33 | 1,995 | 0/6 |
+| 3 (RSI-2) | +3.8% | 0.0% | 0.29 | −32% | 1.32 | 2.64 | 168 | 1/6 |
+
+Across all signals (not just those the portfolio took), the median trade
+loses: Model 1 −1.6% (its +0.1% mean comes from a few +300–580% outliers),
+Model 2 −1.1%, Model 3 −3.8%. Model 1 and 2 are churned by costs: an
+average position of ~$4.5k pays ~0.6% in brokerage per round trip on top of
+slippage, and a fifth of exits are at breakeven.
 
 Codes passing a $1M/day turnover, $0.50 price and 15-of-20 traded days
 filter: ~57 in 2000, ~250 by 2010, ~500 since 2020. The CLI prints this per

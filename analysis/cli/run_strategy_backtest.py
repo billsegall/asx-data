@@ -1,0 +1,137 @@
+# Copyright (c) 2019-2026, Bill Segall
+# All rights reserved. See LICENSE for details.
+"""CLI: backtest the strategy rulebook's models (trade engine + portfolio).
+
+Usage (from repo root):
+    python -m analysis.cli.run_strategy_backtest --db stockdb/stockdb.db \\
+        [--period dev|secondary] [--model m1 m2 m3] [--variant core no_handoff ...]
+    python -m analysis.cli.run_strategy_backtest --db stockdb/stockdb.db --model m1 \\
+        --trace BHP 2020-03-16          # one trade day by day (signal date)
+
+Periods are dev (2019-2023) and secondary (2000-2018) only: the hold-out
+(2024 on) is run separately, once, when the rules are frozen.
+Writes to analysis/results/: strategy_backtest_<period>.json (every run's
+metrics and criteria), strategy_trades_<period>.csv (taken trades),
+strategy_equity_<period>.csv (daily equity per run, with the benchmark).
+"""
+
+import argparse
+import json
+import logging
+import math
+import os
+import sys
+
+PERIODS = {'dev': ('2019-01-01', '2023-12-31'), 'secondary': ('2000-01-01', '2018-12-31')}
+
+
+def _fmt(v, pct=False):
+    if v is None or (isinstance(v, float) and math.isnan(v)):
+        return '—'
+    return f'{100 * v:+.1f}%' if pct else f'{v:.2f}'
+
+
+def main():
+    from analysis.strategies.config import VARIANTS
+    parser = argparse.ArgumentParser(description='Backtest the strategy rulebook models')
+    parser.add_argument('--db', required=True)
+    parser.add_argument('--period', choices=list(PERIODS), default='dev')
+    parser.add_argument('--model', nargs='+', default=['m1', 'm2', 'm3'], choices=['m1', 'm2', 'm3'])
+    parser.add_argument('--variant', nargs='+', default=['core'], choices=list(VARIANTS) + ['all'])
+    parser.add_argument('--trace', nargs=2, metavar=('SYMBOL', 'SIGNAL_DATE'))
+    parser.add_argument('--output-dir', default='analysis/results')
+    parser.add_argument('--cache-dir', default='analysis/cache')
+    args = parser.parse_args()
+    logging.basicConfig(level=logging.INFO, format='%(asctime)s  %(message)s', datefmt='%H:%M:%S', stream=sys.stdout)
+
+    import pandas as pd
+    from analysis.strategies import data, metrics, portfolio, trades as tr
+    from analysis.strategies.config import Portfolio, variant
+
+    start, end = PERIODS[args.period]
+    panel = data.load_panel(args.db, cache_dir=args.cache_dir)
+    A = tr.Arrays(tr.slice_panel(panel, start, end))
+    del panel
+
+    if args.trace:
+        sym, day = args.trace[0].upper(), pd.Timestamp(args.trace[1])
+        for model in args.model:
+            cfg = variant(model, args.variant[0])
+            rows, _ = tr.candidates(A.df, cfg, start, end)
+            hit = [t for t in rows if A.symbol[t] == sym and pd.Timestamp(A.date[t]) == day]
+            if not hit:
+                print(f'{model}: no {sym} trigger on {day.date()}')
+                continue
+            t = tr.simulate(A, hit[0], cfg)
+            print(f'\n{model} {sym} signal {day.date()}: entry {t["entry"]:.4g}, stop {t["stop"]:.4g}, '
+                  f'return {100 * t["ret"]:+.1f}%, exit {t["reason"]}')
+            print(tr.trace(A, t).to_string(index=False, float_format=lambda x: f'{x:.4g}'))
+        return
+
+    names = list(VARIANTS) if 'all' in args.variant else args.variant
+    if args.period == 'dev':
+        bench_close, add_yield, bench_name = data.load_index(args.db, 'XJOA'), 0.0, 'XJOA'
+    else:
+        bench_close, add_yield, bench_name = data.load_index(args.db, 'XAO'), 0.04, 'XAO + 4%/yr'
+
+    summary, all_trades, curves = {}, [], {}
+    for model in args.model:
+        for name in names:
+            cfg = variant(model, name)
+            if cfg is None:
+                continue
+            run_id = f'{model}:{name}'
+            trades, skipped = tr.simulate_all(A, cfg, start, end)
+            eq, taken = portfolio.run(A, trades, cfg, Portfolio(), start, end)
+            bench = metrics.benchmark_series(bench_close, eq.index, add_yield)
+            s = metrics.summarise(eq, taken, bench / bench.iloc[0] * eq.loc[bench.index[0]])
+            s['signal_trades'] = metrics.trade_stats(trades, pnl='ret') if len(trades) else {'trades': 0}
+            s['skipped_entries'] = skipped
+            s['criteria'] = {k: {'value': v, 'pass': bool(p)} for k, (v, p) in metrics.criteria(s).items()}
+            summary[run_id] = s
+            curves[run_id] = eq
+            if len(taken):
+                all_trades.append(taken.assign(run=run_id))
+            logging.info('%s: %d signals, %d taken, CAGR %s', run_id, len(trades), len(taken),
+                         _fmt(s['equity']['cagr'], True))
+    curves[f'benchmark ({bench_name})'] = metrics.benchmark_series(bench_close, next(iter(curves.values())).index, add_yield)
+
+    os.makedirs(args.output_dir, exist_ok=True)
+    base = os.path.join(args.output_dir, f'strategy_%s_{args.period}')
+    with open(base % 'backtest' + '.json', 'w') as f:
+        json.dump(summary, f, indent=1, default=str)
+    if all_trades:
+        pd.concat(all_trades).to_csv(base % 'trades' + '.csv', index=False)
+    pd.DataFrame(curves).to_csv(base % 'equity' + '.csv')
+
+    # Report
+    print(f'\nPeriod {args.period} ({start} → {end}); benchmark {bench_name}; figures over the benchmark window')
+    b = next(iter(summary.values())).get('benchmark')
+    if b:
+        print(f"Benchmark from {b['window_start']}: CAGR {_fmt(b['cagr'], True)}, Sharpe {_fmt(b['sharpe'])}, "
+              f"max drawdown {_fmt(b['max_dd'], True)}")
+    rows = []
+    for run_id, s in summary.items():
+        e = s.get('strategy_over_benchmark_window') or s['equity']
+        pt, st = s['portfolio_trades'], s['signal_trades']
+        c = s['criteria']
+        rows.append({
+            'run': run_id, 'CAGR': _fmt(e['cagr'], True), 'alpha': _fmt(s.get('alpha'), True),
+            'alpha t': _fmt(s.get('alpha_t')), 'Sharpe': _fmt(e['sharpe']), 'Sortino': _fmt(e['sortino']),
+            'maxDD': _fmt(e['max_dd'], True), 'PF': _fmt(pt.get('profit_factor')),
+            'W/L': _fmt(pt.get('win_loss_ratio')), 'win%': _fmt(pt.get('win_rate'), True).lstrip('+'),
+            'trades': pt.get('trades', 0), 'exposure': _fmt(s['exposure'], True).lstrip('+'),
+            'signals': st.get('trades', 0), 'avg signal ret': _fmt(st.get('mean_trade_ret'), True),
+            'criteria met': f"{sum(v['pass'] for v in c.values())}/6",
+        })
+    print(pd.DataFrame(rows).to_string(index=False))
+    print('\nExit reasons (taken trades):')
+    for run_id, s in summary.items():
+        er = s['portfolio_trades'].get('exit_reasons', {})
+        tot = sum(er.values()) or 1
+        print(f'  {run_id:28} ' + ', '.join(f'{k} {100 * v / tot:.0f}%' for k, v in er.items()))
+    print(f'\nWrote {base % "backtest"}.json, {base % "trades"}.csv, {base % "equity"}.csv')
+
+
+if __name__ == '__main__':
+    main()

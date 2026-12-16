@@ -220,3 +220,43 @@ Looking for broad regions that work, not peaks.
 its own 200-day SMA), by turnover band, and by `div_covered`.
 
 9.4 **Costs:** doubled. **Delisting exits:** the 50% haircut variant.
+
+## 10. Simulator decisions (gaps the rules above leave open)
+
+10.1 **Model 2 entry at or below the swing low** (risk ≤ 0): the trade is
+skipped and counted (`skipped_entries`).
+
+10.2 **Model 2 midline on day 0, or a gap above it:** the midline is the
+previous close's SMA20. If the open is already above it, half sells at the
+open; otherwise at the midline when the high reaches it. It can happen on
+the entry day.
+
+10.3 **Order at a close:** the state updates first (hand-off), then the
+current phase's exits apply. Once a trade hands off, its early-phase tests
+(Model 1's day-3 test, Model 3's RSI test, the time limits) no longer apply.
+
+10.4 **Intraday levels** (hard stop, breakeven floor, midline) come from the
+previous close. The breakeven floor starts the day after the hand-off or the
+50% sale, never the same day. Rows with no trades can't trigger a stop
+(their low is the carried price). A close-based exit fills at the next
+traded open.
+
+10.5 **Period end:** the panel is cut at the period's last day. A trade still
+open then exits at that close (`period_end`), so no path reads past the
+period.
+
+10.6 **Same-day slots and cash:** exits that fill at an open free cash and a
+slot before that open's entries; intraday and closing exits free them from
+the next day. Positions are sized from equity marked at the previous close,
+with the risk measured from the actual entry fill (known at the open) to the
+stop. Positions under $500 are skipped.
+
+10.7 **Model 2 ranking:** −z on the day before the trigger (the last day
+outside the band), not the lowest z of the whole excursion.
+
+10.8 **Benchmark window:** XJOA starts 2019-04-29, so alpha, the benchmark
+drawdown and the criteria are measured from then; the run itself starts
+2019-01-01.
+
+10.9 **Drawdown criterion:** "meaningfully below the index" is taken as at
+least 25% shallower than the benchmark's drawdown over the same window.
