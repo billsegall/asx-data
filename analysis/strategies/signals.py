@@ -83,15 +83,23 @@ def m1_triggers(df, stretch=2.0, window=3, stabilise=True):
     if not stabilise:
         prev = _prev(is_stretch.astype(float), first, 0.0) > 0
         return is_stretch & ~prev, depth
-    up = close > _prev(close, first)
-    s = _last_true_index_before(is_stretch, first)
-    u = _last_true_index_before(up, first)
-    rows = np.arange(len(df))
-    # u < s: the stretch came after the last up-close, so an up-close that's
-    # itself still stretched doesn't start a new stretch for the next one
-    trig = up & (s >= 0) & (rows - s <= window) & (u < s)
+    trig, s = after_up_close(df, is_stretch, window)
     score = np.where(s >= 0, depth[np.maximum(s, 0)], np.nan)
     return trig, score
+
+
+def after_up_close(df, flag, window=3):
+    """(trigger, s): the first up-close t with s < t <= s + window, where s
+    is the latest flagged row before t and came after the previous up-close
+    (so an up-close that's itself still flagged doesn't start a new wait).
+    s is -1 where there's no flagged row before."""
+    first = _first_rows(df)
+    close = df['close'].to_numpy(np.float64)
+    up = close > _prev(close, first)
+    s = _last_true_index_before(flag, first)
+    u = _last_true_index_before(up, first)
+    rows = np.arange(len(df))
+    return up & (s >= 0) & (rows - s <= window) & (u < s), s
 
 
 def m2_triggers(df, k=2.0):
@@ -109,16 +117,22 @@ def m2_triggers(df, k=2.0):
     return inside & prev_below, -_prev(z, first)
 
 
-def m3_triggers(df, rsi_max=10.0):
+def m3_triggers(df, rsi_max=10.0, wait_up_close=False, window=3):
     """Model 3 (RULEBOOK 7.1): RSI2 < rsi_max with close > SMA200, first day
     of a run (a stock already in the condition yesterday isn't a new entry).
-    Score: rsi_max - RSI2."""
+    wait_up_close (variant): trigger on the first up-close within `window`
+    days after a day in the condition instead.
+    Score: rsi_max - RSI2 (on the condition day)."""
     first = _first_rows(df)
     close = df['close'].to_numpy(np.float64)
     rsi2, sma200 = df['rsi2'].to_numpy(np.float64), df['sma200'].to_numpy(np.float64)
     cond = (rsi2 < rsi_max) & (close > sma200)
+    score = rsi_max - rsi2
+    if wait_up_close:
+        trig, s = after_up_close(df, cond, window)
+        return trig, np.where(s >= 0, score[np.maximum(s, 0)], np.nan)
     prev = _prev(cond.astype(float), first, 0.0) > 0
-    return cond & ~prev, rsi_max - rsi2
+    return cond & ~prev, score
 
 
 # ---------------------------------------------------------------------------
