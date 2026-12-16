@@ -109,8 +109,20 @@ class TestBuildPanel:
         p = self._panel(db)
         bbb = p[p['symbol'] == 'BBB']
         assert list(bbb['traded'][:3]) == [True, False, True]
+        assert np.isnan(bbb['traded20'].iloc[18]) and bbb['traded20'].iloc[19] == 10   # every other day
         assert bbb['last_bar'].sum() == 1 and bbb['last_bar'].iloc[-1]
-        assert not p.loc[p['symbol'] != 'BBB', 'last_bar'].any()   # current codes
+        assert not p.loc[p['symbol'] != 'BBB', 'last_bar'].any()   # still trading
+        assert set(p.loc[p['div_covered'], 'symbol']) == {'AAA'}    # CCC's is USD only
+
+    def test_stopped_code_not_in_symbols_gets_last_bar(self, db):
+        conn = sqlite3.connect(db)
+        # DDD isn't in symbols; its data stops 2 months before everyone else's
+        conn.executemany('INSERT INTO endofday VALUES (?,?,?,?,?,?,?)',
+                         [('DDD', T0 + d * DAY - 60 * DAY, 1, 1, 1, 1, 10) for d in range(5)])
+        conn.commit()
+        conn.close()
+        ddd = self._panel(db).query("symbol == 'DDD'")
+        assert list(ddd['last_bar']) == [False] * 4 + [True]
 
     def test_indicators_per_symbol(self, db):
         p = self._panel(db)

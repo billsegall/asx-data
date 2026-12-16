@@ -14,8 +14,10 @@ Columns:
     adj_factor                      close / close_raw
     traded                          volume > 0 (no-trade days carry the last
                                     price; they can't fill an order)
-    last_bar                        the final row of a delisted symbol: a
-                                    position still open there exits at its close
+    traded20                        traded days in the last 20 (NaN for the first 19)
+    last_bar                        the final row of a code that stopped trading:
+                                    a position still open there exits at its close
+    div_covered                     the dividends table has rows for the code
     plus INDICATORS (see add_indicators)
 
 Cleaning (counts are in panel.attrs['stats']):
@@ -26,6 +28,14 @@ Cleaning (counts are in panel.attrs['stats']):
 - Only ordinary 3-character codes (shares, ETFs, trusts); index codes (industry
   'Index', e.g. XAO) are left out. Longer codes are options, warrants and
   hybrids.
+
+Survivorship: no code's data in endofday ends before 2018, so companies
+that delisted from 2000 to ~2017 are missing entirely; only survivors are
+there for those years. Delistings are present from about 2019 (several
+percent of codes a year), so backtests that need to be free of survivorship
+bias should start in 2019. About a quarter of delisted codes had no trades
+in their final 20 rows (suspended before delisting), so exiting at the last
+close flatters those.
 
 Dividend adjustment: each ex-date multiplies every earlier row's prices by
 (1 - dividend / close on the last trading day before the ex-date), the usual
@@ -49,7 +59,7 @@ from . import indicators as ind
 
 log = logging.getLogger(__name__)
 
-CACHE_VERSION = 2
+CACHE_VERSION = 3
 MAX_DIVIDEND_FRACTION = 0.5
 WARMUP_CALENDAR_DAYS = 400      # ~270 trading days: covers the 200-day SMA plus its 20-day slope
 
@@ -162,14 +172,20 @@ def adjustment_factors(dates, closes, ex_dates, amounts):
     return np.cumprod(mult[::-1])[::-1], applied, skipped
 
 
+STALE_DAYS = 30   # a code whose data stops this long before the panel's end has gone
+
+
 def _last_bars(db_path, df):
-    """Final row of each symbol that's no longer listed (symbols.current = 0),
-    unless its data runs to the panel's last day."""
+    """Final row of each code that's no longer trading: its data stops
+    STALE_DAYS or more before the panel's last day, or symbols.current = 0
+    and it stops before that day. (About 100 codes that stopped trading
+    aren't in symbols at all, so current alone misses them.)"""
     with _connect(db_path) as conn:
         gone = {r[0] for r in conn.execute('SELECT symbol FROM symbols WHERE current = 0')}
     last = df.groupby('symbol', sort=False).tail(1)
     end = df['date'].max()
-    idx = last.index[last['symbol'].isin(gone) & (last['date'] < end)]
+    stopped = last['date'] < end - pd.Timedelta(days=STALE_DAYS)
+    idx = last.index[stopped | (last['symbol'].isin(gone) & (last['date'] < end))]
     out = np.zeros(len(df), dtype=bool)
     out[idx] = True
     return out
@@ -238,7 +254,15 @@ def build_panel(db_path, start='2000-01-01', end=None, symbols=None, indicators=
                  symbols_with_dividends=len(by_sym))
 
     df['traded'] = df['volume'].to_numpy() > 0
+    # Traded days in the last 20: no-trade days carry the last price (true
+    # range ~0), which understates ATR, and one big day can lift adv20
+    df['traded20'] = (df.groupby('symbol', sort=False)['traded']
+                      .transform(lambda t: t.rolling(20, min_periods=20).sum()).astype(np.float32))
     df['last_bar'] = _last_bars(db_path, df)
+    # Whether the dividends table has any rows for the code: uncovered codes
+    # (most delisted ones) aren't dividend-adjusted, so an ex-dividend drop
+    # can look like a pullback
+    df['div_covered'] = df['symbol'].isin(set(by_sym))
     add_indicators(df, indicators)
 
     if start:

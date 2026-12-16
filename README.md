@@ -445,7 +445,7 @@ Populated by the Kronos analysis pipeline on realiti (GPU machine), synced to ha
 Rule-based trading strategy backtests, starting with a friend's "adaptive
 mean-reversion & momentum ride" strategy (three models: ATR stretch,
 Bollinger Band, RSI-2). CPU only — it doesn't import torch, so it runs on
-the server as well as realiti. So far: the price panel and indicators; the
+the server as well as the GPU machine. So far: the price panel and indicators; the
 signal study, trade simulator and portfolio layer come next.
 
 ### Price panel — `analysis/strategies/data.py`
@@ -464,8 +464,18 @@ python -m analysis.cli.build_strategy_panel --db stockdb/stockdb.db \
 
 - **Universe**: 3-character codes (shares, ETFs, trusts); index codes
   (`symbols.industry = 'Index'`) and longer codes (options, warrants,
-  hybrids) are left out. Delisted codes are included — `last_bar` marks a
-  delisted code's final row so an open position exits at its close.
+  hybrids) are left out. `last_bar` marks the final row of a code that
+  stopped trading (data ends 30+ days before the panel's end, or
+  `symbols.current = 0`; ~100 stopped codes aren't in `symbols`), so an open
+  position exits at its close. Renames are mostly migrated to the new code
+  (`symbol_history_migrations`), so they don't look like delistings.
+- **Survivorship bias before ~2019**: no code's `endofday` data ends before
+  2018, so companies that delisted from 2000 to ~2017 are missing entirely;
+  only survivors are there for those years. Delistings appear from 2018-19
+  (100-300 codes a year), so survivorship-free backtests should start in
+  2019; earlier years are optimistic, worst of all for buying pullbacks. About
+  a quarter of delisted codes had no trades in their final 20 rows (suspended
+  first), so exiting at the last close flatters them.
 - **Dates**: `endofday.date` is midnight Brisbane (14:00 UTC the day before)
   and `dividends.ex_date` midnight Sydney (13:00 UTC in daylight saving);
   `to_trading_date` converts both to the trading day via Sydney local time.
@@ -473,7 +483,9 @@ python -m analysis.cli.build_strategy_panel --db stockdb/stockdb.db \
   artefacts such as -12.0 in every field) are dropped; high/low are widened
   to include open and close where they don't (~29k rows). `traded` is
   `volume > 0`: about a third of rows are no-trade days carrying the last
-  price, which can't fill an order.
+  price, which can't fill an order. `traded20` counts traded days in the last
+  20: no-trade days have a true range of ~0, understating ATR, and one big
+  day can lift `adv20`, so the liquidity filter also wants 15+ of 20.
 - **Dividend adjustment**: `open/high/low/close` are back-adjusted for AUD
   dividends (each ex-date multiplies earlier rows by 1 − dividend / previous
   close), so an ex-dividend drop doesn't look like a pullback; `close_raw` is
@@ -481,7 +493,9 @@ python -m analysis.cli.build_strategy_panel --db stockdb/stockdb.db \
   the previous close are skipped as bad data or capital returns. Checked
   against Yahoo's adjusted closes for CBA, TLS and FMG (factors agree to 4
   decimal places). The dividends table covers ~790 of these codes, mostly
-  current ones, so many delisted codes stay unadjusted.
+  current ones; `div_covered` says whether a code has any. Uncovered codes
+  are 20-27% of liquid stock-days — mostly non-payers (miners, growth
+  stocks), but also ~90% of delisted codes, which stay unadjusted.
 - **Indicators** (float32, per symbol over its own rows, each known at that
   day's close): `sma5`, `sma20`, `sma200`, `sma200_rising` (200-day SMA ≥
   its value 20 trading days earlier), `ema10`, `std20` (population SD;
@@ -493,5 +507,6 @@ python -m analysis.cli.build_strategy_panel --db stockdb/stockdb.db \
 - `load_index(db, 'XAO')` gives an index's closes for the benchmark and
   market regime.
 
-Codes passing a $1M/day turnover and $0.50 price filter: ~57 in 2000, ~250
-by 2010, ~500 since 2020.
+Codes passing a $1M/day turnover, $0.50 price and 15-of-20 traded days
+filter: ~57 in 2000, ~250 by 2010, ~500 since 2020. The CLI prints this per
+year with the no-dividend share and the number of codes ending each year.
