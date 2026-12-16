@@ -164,3 +164,24 @@ def test_trading_dates_from_both_conventions():
     # Sydney daylight saving, 14:00 UTC in winter
     s = pd.Series([1797256800, 1771333200, 1755612000])
     assert list(data.to_trading_date(s).dt.strftime('%Y-%m-%d')) == ['2026-12-15', '2026-02-18', '2025-08-20']
+
+
+def test_no_trade_rows_reset_and_gap_breaks(tmp_path):
+    path = str(tmp_path / 'g.db')
+    conn = sqlite3.connect(path)
+    conn.executescript('''
+        CREATE TABLE symbols (symbol TEXT PRIMARY KEY, name TEXT, industry TEXT, shares REAL,
+                              current INTEGER NOT NULL DEFAULT 1);
+        CREATE TABLE endofday (symbol TEXT, date NUM, open REAL, high REAL, low REAL, close REAL, volume REAL);
+        CREATE TABLE dividends (symbol TEXT, ex_date INTEGER, amount REAL, currency TEXT DEFAULT 'AUD');
+        INSERT INTO symbols (symbol, industry) VALUES ('DDD', 'Tech');
+    ''')
+    px = [(4, 100), (4, 100), (0.5, 0), (4, 100), (1, 100), (1, 100)]   # stale holiday row; 4:1 split
+    conn.executemany('INSERT INTO endofday VALUES (?,?,?,?,?,?,?)',
+                     [('DDD', T0 + d * DAY, c, c, c, c, v) for d, (c, v) in enumerate(px)])
+    conn.commit()
+    conn.close()
+    p = data.build_panel(path, start=None, indicators=['sma5'])
+    assert list(p['close']) == [4, 4, 4, 4, 1, 1]
+    assert list(p['gap_break']) == [False, False, False, False, True, False]
+    assert p.attrs['stats']['no_trade_rows_reset'] == 1 and p.attrs['stats']['gap_breaks'] == 1

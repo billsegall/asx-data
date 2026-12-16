@@ -127,6 +127,7 @@ VARIANTS = {
     'no_breakeven':    lambda c: replace(c, breakeven=False) if hasattr(c, 'breakeven') else None,
     'close_fills':     lambda c: _with_common(c, exit_fill='close'),
     'double_costs':    lambda c: _with_common(c, costs=c.common.costs.doubled()),
+    'zero_costs':      lambda c: _with_common(c, costs=Costs(0.0, 0.0, 0.0)),
     'delist_haircut':  lambda c: _with_common(c, delist_haircut=True),
     'skip_seasons':    lambda c: _with_common(c, universe=replace(c.common.universe, skip_reporting_seasons=True)),
     # model-specific

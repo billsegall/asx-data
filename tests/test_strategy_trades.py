@@ -273,3 +273,19 @@ class TestNoLookAhead:
         m = moved.set_index('signal_row').loc[done['signal_row']]
         np.testing.assert_allclose(m['ret'].to_numpy(), done['ret'].to_numpy())
         assert list(m['exit_row']) == list(done['exit_row'])
+
+
+class TestDataBreaks:
+    def test_break_exits_at_previous_close(self):
+        bars = flat(1) + [(100, 101, 99.5, 100.5), (101, 102, 100, 101), (25, 26, 24, 25)] + flat(3, 25)
+        A = market(bars, gap_break=[False, False, False, True, False, False, False])
+        t = tr.simulate(A, 0, m1())
+        assert t['reason'] == 'data_break' and t['exit_row'] == 2 and t['legs'][0][2] == 101
+
+    def test_near_break_window(self):
+        df = pd.DataFrame({'symbol': ['A'] * 6 + ['B'] * 4,
+                           'gap_break': [False, False, True, False, False, False, False, False, False, False]})
+        # A: row 1 (break on its entry row), rows 2-5 (break in lookback 3 -> rows 2..5? 5-3=2 yes)
+        assert list(tr.near_break(df, lookback=3)) == [False, True, True, True, True, True,
+                                                        False, False, False, False]
+        assert list(tr.near_break(df, lookback=2)[:6]) == [False, True, True, True, True, False]

@@ -579,20 +579,37 @@ exit rule on hand-built price paths, that changing later bars changes
 nothing earlier (no look-ahead), and that a fixed-horizon mode reproduces the
 signal study's forward returns exactly.
 
-First results (dev, core rules, Dec 2026; XJOA from 2019-04-29: CAGR +8.0%,
-Sharpe 0.51, max drawdown −36%):
+Data guards (found by checking the most extreme trades): no-trade rows
+carry the last traded close (some, like Easter 2020's, held a stale
+unadjusted price that faked a +158% exit), and an overnight gap beyond 3x or
+1/3 between traded rows is a data break (`gap_break`: unadjusted splits such
+as IVV's 15:1 or PPH's 4:1, demergers, reused codes). Triggers within 200
+rows after a break are dropped and a trade open across one exits at the
+last close before it (`data_break`). The biggest remaining winners (APT,
+TPW, PBH in the 2020 rebound; FMG, NVX) are real.
 
-| Model | CAGR | Alpha | Sharpe | Max DD | Profit factor | Win/loss | Trades | Criteria met |
-|---|---|---|---|---|---|---|---|---|
-| 1 (ATR) | −29.9% | −37.8% (t −3.7) | −1.17 | −82% | 0.56 | 2.21 | 1,307 | 1/6 |
-| 2 (Bollinger) | −48.2% | −66.6% (t −10.1) | −3.64 | −95% | 0.51 | 1.33 | 1,995 | 0/6 |
-| 3 (RSI-2) | +3.8% | 0.0% | 0.29 | −32% | 1.32 | 2.64 | 168 | 1/6 |
+First results (dev, Dec 2026; figures from 2019-04-29 when XJOA starts:
+CAGR +8.0%, Sharpe 0.51, max drawdown −36%):
 
-Across all signals (not just those the portfolio took), the median trade
-loses: Model 1 −1.6% (its +0.1% mean comes from a few +300–580% outliers),
-Model 2 −1.1%, Model 3 −3.8%. Model 1 and 2 are churned by costs: an
-average position of ~$4.5k pays ~0.6% in brokerage per round trip on top of
-slippage, and a fifth of exits are at breakeven.
+| Model | Costs | CAGR | Alpha | Sharpe | Max DD | Profit factor | Win/loss | Trades | Criteria met |
+|---|---|---|---|---|---|---|---|---|---|
+| 1 (ATR) | rulebook | −32.9% | −43.6% (t −6.4) | −1.77 | −86% | 0.56 | 2.16 | 1,302 | 1/6 |
+| 1 (ATR) | none | −8.5% | −13.7% (t −2.1) | −0.33 | −48% | 0.84 | 1.47 | 1,214 | 0/6 |
+| 2 (Bollinger) | rulebook | −48.2% | −67.0% (t −12.1) | −4.08 | −95% | 0.54 | 1.37 | 2,028 | 0/6 |
+| 2 (Bollinger) | none | −3.7% | −7.4% (t −1.4) | −0.16 | −33% | 0.99 | 1.34 | 2,417 | 0/6 |
+| 3 (RSI-2) | rulebook | −1.0% | −5.0% (t −1.0) | 0.01 | −35% | 1.13 | 2.17 | 158 | 1/6 |
+| 3 (RSI-2) | none | +1.2% | −2.9% (t −0.6) | 0.15 | −32% | 1.26 | 2.17 | 158 | 1/6 |
+
+Even with no costs, Models 1 and 2 lose and none beats XJOA, so the entries
+themselves carry no edge (as the signal study found); costs turn that into
+heavy losses for the two high-turnover models. The median trade loses
+across all signals (Model 1's small positive mean comes from a few +300–580%
+2020-rebound winners). With $10 brokerage each way on ~$4.5k positions,
+round trips cost ~0.45% before slippage, more than the 0.5% breakeven
+buffer covers, so breakeven exits (a sixth of Model 1's) are net losers.
+Model 3 takes few trades (10% each, long trailing holds), so its result
+swings on a handful of them: the data clean-up alone moved its CAGR from
++3.8% to −1.0%.
 
 Codes passing a $1M/day turnover, $0.50 price and 15-of-20 traded days
 filter: ~57 in 2000, ~250 by 2010, ~500 since 2020. The CLI prints this per

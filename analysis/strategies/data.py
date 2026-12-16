@@ -18,6 +18,9 @@ Columns:
     last_bar                        the final row of a code that stopped trading:
                                     a position still open there exits at its close
     div_covered                     the dividends table has rows for the code
+    gap_break                       a traded open over 3x or under 1/3 of the
+                                    previous close (unadjusted split, demerger,
+                                    reused code): backtests treat it as a break
     plus INDICATORS (see add_indicators)
 
 Cleaning (counts are in panel.attrs['stats']):
@@ -25,6 +28,8 @@ Cleaning (counts are in panel.attrs['stats']):
   adjustments (e.g. -12.0 for every field), not trades.
 - high/low are widened to include open and close where a row has them the
   wrong way round.
+- No-trade rows (volume 0) get the last traded close as open, high, low and
+  close; a few hold a stale, unadjusted price instead.
 - Only ordinary 3-character codes (shares, ETFs, trusts); index codes (industry
   'Index', e.g. XAO) are left out. Longer codes are options, warrants and
   hybrids.
@@ -59,7 +64,8 @@ from . import indicators as ind
 
 log = logging.getLogger(__name__)
 
-CACHE_VERSION = 3
+CACHE_VERSION = 4
+MAX_GAP = 3.0                # overnight ratio beyond which a row is a data break
 MAX_DIVIDEND_FRACTION = 0.5
 WARMUP_CALENDAR_DAYS = 400      # ~270 trading days: covers the 200-day SMA plus its 20-day slope
 
@@ -134,6 +140,15 @@ def load_eod(db_path, start=None, end=None, symbols=None):
     stats['high_low_repaired'] = int(((hi != df['high']) | (lo != df['low'])).sum())
     df['high'], df['low'] = hi, lo
     df['volume'] = df['volume'].fillna(0)
+    # A no-trade row's price is the last trade's. Some (e.g. holiday rows
+    # like Easter 2020) hold a stale, unadjusted price instead, which would
+    # feed close-based rules and indicators a bogus close
+    traded = df['volume'] > 0
+    last = df['close'].where(traded).groupby(df['symbol'], sort=False).ffill()
+    flat = ~traded & last.notna()
+    stats['no_trade_rows_reset'] = int((flat & ((df['close'] / last - 1).abs() > 0.005)).sum())
+    for k in ('open', 'high', 'low', 'close'):
+        df.loc[flat, k] = last[flat]
     df['date'] = to_trading_date(df['date'])
     return df.reset_index(drop=True), stats
 
@@ -258,6 +273,13 @@ def build_panel(db_path, start='2000-01-01', end=None, symbols=None, indicators=
     # range ~0), which understates ATR, and one big day can lift adv20
     df['traded20'] = (df.groupby('symbol', sort=False)['traded']
                       .transform(lambda t: t.rolling(20, min_periods=20).sum()).astype(np.float32))
+    # Data breaks: a traded open more than 3x or under 1/3 of the previous
+    # close (as traded). Almost all are unadjusted splits/consolidations,
+    # demergers or a reused code, not trades anyone could have made
+    prev = df.groupby('symbol', sort=False)['close_raw'].shift()
+    ratio = (df['open'] / df['adj_factor']) / prev
+    df['gap_break'] = df['traded'] & ((ratio > MAX_GAP) | (ratio < 1 / MAX_GAP))
+    stats['gap_breaks'] = int(df['gap_break'].sum())
     df['last_bar'] = _last_bars(db_path, df)
     # Whether the dividends table has any rows for the code: uncovered codes
     # (most delisted ones) aren't dividend-adjusted, so an ex-dividend drop

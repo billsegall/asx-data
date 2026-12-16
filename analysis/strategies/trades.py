@@ -8,6 +8,8 @@ percentage slippage), so each trigger is simulated once here and the
 portfolio layer (portfolio.py) only chooses which trades to take and how big.
 
 Per bar the order is (RULEBOOK 3.4-3.6):
+  0. a data break (panel 'gap_break': an unadjusted split, demerger or
+     reused code) ends the trade at the previous close ('data_break');
   1. an exit decided at the previous close fills at this open, if the stock
      trades today (otherwise it waits for the next traded day);
   2. intraday levels, all fixed at the previous close: the hard stop, the
@@ -45,6 +47,8 @@ class Arrays:
         for f in FIELDS:
             setattr(self, f, df[f].to_numpy(np.float64))
         self.traded = df['traded'].to_numpy(bool)
+        self.gap_break = (df['gap_break'].to_numpy(bool) if 'gap_break' in df
+                          else np.zeros(len(df), bool))
         self.last_bar = df['last_bar'].to_numpy(bool)
         self.date = df['date'].to_numpy()
         self.symbol = df['symbol'].to_numpy()
@@ -87,8 +91,31 @@ def candidates(df, cfg, start, end):
         m &= df['sma200_rising'].to_numpy() == 1
     if u.skip_reporting_seasons:
         m &= ~_in_seasons(dates)
+    m &= ~near_break(df)
     rows = np.flatnonzero(m)
     return rows, score[rows]
+
+
+BREAK_LOOKBACK = 200
+
+
+def near_break(df, lookback=BREAK_LOOKBACK):
+    """Rows with a data break (panel 'gap_break') in the previous `lookback`
+    rows of the code or on the next row (the entry): their indicators span
+    the break, so a trigger there may be the break itself."""
+    if 'gap_break' not in df:
+        return np.zeros(len(df), bool)
+    b = df['gap_break'].to_numpy(bool).astype(np.int64)
+    first = sg._first_rows(df)
+    seg = np.cumsum(first)
+    c = np.concatenate([[0], np.cumsum(b)])
+    rows = np.arange(len(df))
+    start = np.maximum.accumulate(np.where(first, rows, 0))
+    lo = np.maximum(rows - lookback, start)
+    nxt = np.minimum(rows + 1, len(df) - 1)
+    same = seg[nxt] == seg
+    hi = np.where(same, nxt, rows)
+    return (c[hi + 1] - c[lo]) > 0
 
 
 def swing_low(A, t, k):
@@ -149,6 +176,10 @@ def simulate(A, t, cfg):
     while r <= last:
         k = r - e
         traded = A.traded[r]
+        # 0. A data break (unadjusted split etc.): out at the last close before it
+        if A.gap_break[r] and r > e:
+            sell(remaining, r - 1, A.close[r - 1] * (1 - slip), 'data_break', 'close')
+            break
         # 1. Exit decided at the previous close
         if pending and traded:
             sell(remaining, r, A.open[r] * (1 - slip), pending, 'open')
