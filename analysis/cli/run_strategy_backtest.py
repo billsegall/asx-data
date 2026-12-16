@@ -8,8 +8,10 @@ Usage (from repo root):
     python -m analysis.cli.run_strategy_backtest --db stockdb/stockdb.db --model m1 \\
         --trace APT 2020-03-20          # one trade day by day (signal date)
 
-Periods are dev (2019-2023) and secondary (2000-2018) only: the hold-out
-(2024 on) is run separately, once, when the rules are frozen.
+Periods: dev (2019-2023) and secondary (2000-2018). The hold-out (2024 to
+the latest data) needs --confirm-holdout: it's meant to be run once, on
+frozen rules. Its first run is recorded in
+analysis/results/strategy_holdout_log.json.
 Writes to analysis/results/: strategy_backtest_<period>.json (every run's
 metrics and criteria), strategy_trades_<period>.csv (taken trades),
 strategy_equity_<period>.csv (daily equity per run, with the benchmark).
@@ -22,7 +24,8 @@ import math
 import os
 import sys
 
-PERIODS = {'dev': ('2019-01-01', '2023-12-31'), 'secondary': ('2000-01-01', '2018-12-31')}
+PERIODS = {'dev': ('2019-01-01', '2023-12-31'), 'secondary': ('2000-01-01', '2018-12-31'),
+           'holdout': ('2024-01-01', None)}
 
 
 def _fmt(v, pct=False):
@@ -38,6 +41,8 @@ def main():
     parser.add_argument('--period', choices=list(PERIODS), default='dev')
     parser.add_argument('--model', nargs='+', default=['m1', 'm2', 'm3'], choices=['m1', 'm2', 'm3'])
     parser.add_argument('--variant', nargs='+', default=['core'], choices=list(VARIANTS) + ['all'])
+    parser.add_argument('--confirm-holdout', action='store_true',
+                        help='allow --period holdout (run once, on frozen rules)')
     parser.add_argument('--trace', nargs=2, metavar=('SYMBOL', 'SIGNAL_DATE'))
     parser.add_argument('--output-dir', default='analysis/results')
     parser.add_argument('--cache-dir', default='analysis/cache')
@@ -49,10 +54,30 @@ def main():
     from analysis.strategies.config import Portfolio, variant
 
     start, end = PERIODS[args.period]
+    if args.period == 'holdout' and not args.confirm_holdout:
+        sys.exit('The hold-out is run once, on frozen rules: pass --confirm-holdout')
     panel = data.load_panel(args.db, cache_dir=args.cache_dir)
     if 'gap_break' not in panel:
         sys.exit('panel has no gap_break column: stale cache, bump data.CACHE_VERSION')
     info = data.panel_info(panel)
+    if end is None:
+        end = info['last_date']
+    if args.period == 'holdout':
+        import datetime
+        log_path = os.path.join(args.output_dir, 'strategy_holdout_log.json')
+        runs = json.load(open(log_path)) if os.path.exists(log_path) else []
+        if runs:
+            logging.warning('The hold-out has been run before (first: %s)', runs[0]['at'])
+        import subprocess
+        commit = subprocess.run(['git', 'rev-parse', 'HEAD'], capture_output=True, text=True).stdout.strip()
+        dirty = subprocess.run(['git', 'status', '--porcelain', 'analysis/strategies'],
+                               capture_output=True, text=True).stdout.strip()
+        runs.append({'at': datetime.datetime.now().isoformat(timespec='seconds'), 'commit': commit,
+                     'rules_modified_since_commit': bool(dirty), 'models': args.model,
+                     'variants': args.variant, 'start': start, 'end': end, 'panel': info})
+        os.makedirs(args.output_dir, exist_ok=True)
+        with open(log_path, 'w') as f:
+            json.dump(runs, f, indent=1)
     A = tr.Arrays(tr.slice_panel(panel, start, end))
     del panel
 
@@ -72,7 +97,7 @@ def main():
         return
 
     names = list(VARIANTS) if 'all' in args.variant else args.variant
-    if args.period == 'dev':
+    if args.period in ('dev', 'holdout'):
         bench_close, add_yield, bench_name = data.load_index(args.db, 'XJOA'), 0.0, 'XJOA'
     else:
         bench_close, add_yield, bench_name = data.load_index(args.db, 'XAO'), 0.04, 'XAO + 4%/yr'
