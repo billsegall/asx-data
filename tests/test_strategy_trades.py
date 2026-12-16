@@ -289,3 +289,14 @@ class TestDataBreaks:
         assert list(tr.near_break(df, lookback=3)) == [False, True, True, True, True, True,
                                                         False, False, False, False]
         assert list(tr.near_break(df, lookback=2)[:6]) == [False, True, True, True, True, False]
+
+
+class TestRandomControl:
+    def test_uses_the_models_exits_on_random_days(self):
+        df = _random_panel()
+        A = tr.Arrays(df)
+        ctl = tr.random_control(A, M1Config(), '2020-01-01', '2030-01-01', n=50)
+        assert 40 <= len(ctl) <= 50 and set(ctl['reason']) <= {'stop', 'day3', 'time_limit', 'trail', 'breakeven',
+                                                              'period_end', 'delisted', 'data_break'}
+        m3 = tr.random_control(A, M3Config(), '2020-01-01', '2030-01-01', n=30)
+        assert (df['close'].to_numpy()[m3['signal_row']] > df['sma200'].to_numpy()[m3['signal_row']]).all()

@@ -612,6 +612,54 @@ Model 3 takes few trades (10% each, long trailing holds), so its result
 swings on a handful of them: the data clean-up alone moved its CAGR from
 +3.8% to −1.0%.
 
+### Robustness checks — `analysis/cli/run_strategy_robustness.py`
+
+```bash
+python -m analysis.cli.run_strategy_robustness --db stockdb/stockdb.db [--period dev|secondary] [--model m1 m2 m3]
+```
+
+RULEBOOK section 9 for each model: parameter grids (Model 1 stretch × stop ×
+trail, 64 points; Model 2 k; Model 3 RSI2 threshold × trailing %), every named
+variant (ablations, doubled/zero costs, delisting haircut, model-specific
+alternatives), splits of the core signals by year, market regime, turnover
+band and dividend coverage, calendar-year returns against the benchmark, and
+a **control**: the model's own exits applied to random entry days (Model 3:
+random days above SMA200), which shows whether the entry signal adds
+anything. Each run reports portfolio metrics plus trade statistics across
+every signal, including mean R (return over initial risk, what a risk-sized
+portfolio earns per trade). Writes `analysis/results/strategy_robustness_<period>.json`
+and `_grid/_variants/_splits/_controls/_years.csv`. ~2 min (dev), ~5 min
+(secondary).
+
+Findings (Dec 2026):
+- **Model 1:** all 64 grid points lose in both periods (best dev CAGR −11%);
+  mean R is negative everywhere. Deeper stretches with wider trails raise the
+  mean % return (+1.7% at 3 ATR / 3 ATR trail) but not R: the big % winners
+  are volatile stocks with wide stops, which risk sizing keeps small. The
+  trigger beats random entry days with the same exits in dev (R −0.06 vs
+  −0.16) but not in 2000–2018. Skipping reporting seasons helps most (dev
+  CAGR −8% vs −33%) but doesn't make it positive.
+- **Model 2:** negative in every grid point, variant, split and year of both
+  periods. Without costs it's about flat.
+- **Model 3:** dev results swing from −10% to +11% CAGR across neighbouring
+  grid points on 60–290 trades, with signal-level returns ~0 throughout: no
+  stable region, so the good-looking cells are noise. In 2000–2018 it
+  returns +9.8% a year (alpha +4.8% over XAO + 4%, t 2.0), but random entry
+  days above SMA200 with the same exits do as well (+8.4% vs +7.7% per
+  trade): the gain is the long trailing hold in a survivorship-biased
+  sample (every code in that data survived to 2018; e.g. RHC held
+  2009–2015), not the RSI-2 entry.
+- Splits: the mean-reversion entries do better when the All Ordinaries is
+  below its 200-day SMA (mostly the 2020 crash rebound), in higher-turnover
+  stocks and in codes with dividend data, but none of these subsets is
+  positive in R terms in both periods.
+
+Conclusion: no model meets the success criteria, no parameter neighbourhood
+or variant rescues one, and the one positive result (Model 3, 2000–2018) is
+explained by survivorship and the exit, not the entry. The 2024+ hold-out
+has not been run; with no candidate rules worth freezing, there's nothing to
+confirm on it yet.
+
 Codes passing a $1M/day turnover, $0.50 price and 15-of-20 traded days
 filter: ~57 in 2000, ~250 by 2010, ~500 since 2020. The CLI prints this per
 year with the no-dividend share and the number of codes ending each year.

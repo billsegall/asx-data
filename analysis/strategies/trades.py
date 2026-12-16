@@ -97,6 +97,7 @@ def candidates(df, cfg, start, end):
 
 
 BREAK_LOOKBACK = 200
+MIN_RISK = 0.001          # below this initial risk (fraction of entry), R is undefined
 
 
 def near_break(df, lookback=BREAK_LOOKBACK):
@@ -287,7 +288,7 @@ def simulate(A, t, cfg):
         'entry_row': e, 'entry_date': A.date[e], 'entry': entry, 'stop': stop,
         'risk_frac': risk_frac, 'legs': legs,
         'exit_row': exit_row, 'exit_date': A.date[exit_row], 'reason': legs[-1][3],
-        'ret': ret, 'r_multiple': ret / risk_frac if risk_frac and risk_frac == risk_frac else math.nan,
+        'ret': ret, 'r_multiple': ret / risk_frac if risk_frac >= MIN_RISK else math.nan,
         'mae': lo_seen / entry - 1.0, 'mfe': hi_seen / entry - 1.0,
         'days': exit_row - e, 'adv20': A.adv20[t],
     }
@@ -307,6 +308,29 @@ def simulate_all(A, cfg, start, end):
         tr['score'] = s
         out.append(tr)
     return pd.DataFrame(out), skipped
+
+
+def random_control(A, cfg, start, end, n=20000, seed=7):
+    """The model's exits applied to n random entry days instead of its
+    triggers: universe days in [start, end] away from data breaks (Model 3:
+    also close > SMA200, its trend condition). If the triggers don't beat
+    this, the entry adds nothing. Not for Model 2 (its stop needs a band
+    excursion). Returns a trades DataFrame."""
+    df = A.df
+    u = cfg.common.universe
+    dates = df['date'].to_numpy()
+    m = sg.universe_mask(df, u.min_adv, u.min_price, u.min_traded) & ~near_break(df)
+    m &= (dates >= np.datetime64(pd.Timestamp(start))) & (dates <= np.datetime64(pd.Timestamp(end)))
+    if cfg.model == M3:
+        m &= df['close'].to_numpy() > df['sma200'].to_numpy()
+    pool = np.flatnonzero(m)
+    rng = np.random.default_rng(seed)
+    out = []
+    for t in rng.choice(pool, size=min(n, len(pool)), replace=False):
+        x = simulate(A, t, cfg)
+        if x is not None and 'skipped' not in x:
+            out.append(x)
+    return pd.DataFrame(out)
 
 
 def trace(A, tr):
