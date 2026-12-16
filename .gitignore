@@ -114,6 +114,7 @@ userdata/
 analysis/results/*.json
 analysis/results/*.csv
 analysis/cache/*.parquet
+analysis/cache/*.pkl
 analysis/logs/*.log
 stockdb/stockdb.db-shm
 stockdb/stockdb.db-wal

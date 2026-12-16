@@ -439,3 +439,59 @@ Populated by the Kronos analysis pipeline on realiti (GPU machine), synced to ha
 `GET /api/stock/batch-ohlc?start=YYYY-MM-DD[&symbols=A,B]` — every session date since `start` (any symbol traded) plus `{symbol: {date: [open, close]}}`; asx-web's Kronos paper trading uses it to count held sessions and record actual opens and closes.
 
 `analysis/threshold_backtest.py` slices the 5-day backtest by score threshold and market cap; its output is copied by hand into `/docs/kronos`.
+
+## Strategy backtests (`analysis/strategies/`)
+
+Rule-based trading strategy backtests, starting with a friend's "adaptive
+mean-reversion & momentum ride" strategy (three models: ATR stretch,
+Bollinger Band, RSI-2). CPU only — it doesn't import torch, so it runs on
+the server as well as realiti. So far: the price panel and indicators; the
+signal study, trade simulator and portfolio layer come next.
+
+### Price panel — `analysis/strategies/data.py`
+
+`load_panel(db, start='2000-01-01')` returns one row per (symbol, trading day),
+sorted by symbol then date, cached in `analysis/cache/strategy_panel_<key>.pkl`
+(gitignored) until `endofday` or `dividends` change. Build it and print sanity
+stats with:
+
+```bash
+python -m analysis.cli.build_strategy_panel --db stockdb/stockdb.db \
+    [--start 2000-01-01] [--min-adv 1000000] [--min-price 0.5] [--no-cache]
+```
+
+~9.8M rows, ~2,900 codes since 2000; ~50 s to build, ~6.5 GB RAM, a few seconds from cache.
+
+- **Universe**: 3-character codes (shares, ETFs, trusts); index codes
+  (`symbols.industry = 'Index'`) and longer codes (options, warrants,
+  hybrids) are left out. Delisted codes are included — `last_bar` marks a
+  delisted code's final row so an open position exits at its close.
+- **Dates**: `endofday.date` is midnight Brisbane (14:00 UTC the day before)
+  and `dividends.ex_date` midnight Sydney (13:00 UTC in daylight saving);
+  `to_trading_date` converts both to the trading day via Sydney local time.
+- **Cleaning**: rows with a zero or negative price (~20k, old adjustment
+  artefacts such as -12.0 in every field) are dropped; high/low are widened
+  to include open and close where they don't (~29k rows). `traded` is
+  `volume > 0`: about a third of rows are no-trade days carrying the last
+  price, which can't fill an order.
+- **Dividend adjustment**: `open/high/low/close` are back-adjusted for AUD
+  dividends (each ex-date multiplies earlier rows by 1 − dividend / previous
+  close), so an ex-dividend drop doesn't look like a pullback; `close_raw` is
+  the traded price, used for $ turnover and price filters. Dividends ≥ 50% of
+  the previous close are skipped as bad data or capital returns. Checked
+  against Yahoo's adjusted closes for CBA, TLS and FMG (factors agree to 4
+  decimal places). The dividends table covers ~790 of these codes, mostly
+  current ones, so many delisted codes stay unadjusted.
+- **Indicators** (float32, per symbol over its own rows, each known at that
+  day's close): `sma5`, `sma20`, `sma200`, `sma200_rising` (200-day SMA ≥
+  its value 20 trading days earlier), `ema10`, `std20` (population SD;
+  Bollinger bands are `sma20 ± k·std20`), `atr14` (Wilder), `rsi2` (Wilder),
+  `adv20` (20-day average $ turnover at traded prices).
+  `analysis/strategies/indicators.py` has the functions (also `zscore`,
+  `bollinger`); tests check them against reference loops and hand-worked
+  values.
+- `load_index(db, 'XAO')` gives an index's closes for the benchmark and
+  market regime.
+
+Codes passing a $1M/day turnover and $0.50 price filter: ~57 in 2000, ~250
+by 2010, ~500 since 2020.
