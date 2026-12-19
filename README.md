@@ -403,7 +403,7 @@ Daily FX rates for 14 pairs: 8 AUD-centric pairs and 6 major crosses. Data from 
 | `close` | `REAL NOT NULL` | Daily close rate |
 | PRIMARY KEY | `(id, date)` | |
 
-Populated by `scripts/fetch_currencies.py` (daily 21:35 UTC). First run: `--backfill` loads 2 years.
+Populated by `scripts/fetch_currencies.py` (daily 21:35 UTC). First run: `--backfill` loads 2 years; `--since YYYY-MM-DD` fetches from a given date (existing rows kept). AUD/USD, AUD/EUR and AUD/GBP are backfilled from 2009 (`--pair AUDUSD --since 2009-01-01`, etc.): asx-web's tax report converts crypto trades to AUD at each trade date's close from `GET /api/currencies/<pair>`.
 
 Pairs tracked:
 

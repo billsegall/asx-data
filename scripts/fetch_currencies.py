@@ -11,9 +11,15 @@ Two tables in stockdb.db:
 First run: use --backfill to load full history (default 2 years).
 Subsequent runs: incremental (fetches only since last stored date per pair).
 
+--since YYYY-MM-DD fetches from that date instead (existing rows are kept:
+INSERT OR IGNORE). asx-web's tax report converts crypto trades to AUD at
+each trade date's AUDUSD/AUDEUR/AUDGBP close, so those pairs are backfilled
+to 2009 (the earliest purchase year it accepts).
+
 Usage:
   python3 fetch_currencies.py [--db PATH] [--backfill]
   python3 fetch_currencies.py --pair AUDUSD --backfill
+  python3 fetch_currencies.py --pair AUDUSD --since 2009-01-01
 """
 
 import argparse
@@ -170,6 +176,7 @@ def run() -> None:
     parser.add_argument('--db',       default=str(DEFAULT_DB), help='Path to stockdb.db')
     parser.add_argument('--backfill', action='store_true',     help=f'Fetch {BACKFILL_DAYS} days of history')
     parser.add_argument('--pair',     default=None,            help='Only fetch this pair (e.g. AUDUSD)')
+    parser.add_argument('--since',    default=None,            help='Fetch history from this date (YYYY-MM-DD)')
     args = parser.parse_args()
 
     conn = sqlite3.connect(args.db, timeout=30)
@@ -188,7 +195,9 @@ def run() -> None:
     ok = fail = 0
     for pair in pairs_to_fetch:
         last = last_stored_date(conn, pair['id'])
-        if args.backfill or last is None:
+        if args.since:
+            start = args.since
+        elif args.backfill or last is None:
             start = backfill_start if args.backfill else default_start
         else:
             next_day = (datetime.fromisoformat(last) + timedelta(days=1)).strftime('%Y-%m-%d')
