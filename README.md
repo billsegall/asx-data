@@ -699,6 +699,39 @@ trades (a fifth still open at the end, marked at the last close).
 Result files record the panel snapshot they came from (`panel`: data end
 date, cache key, cache version, cleaning counts).
 
+### Regime attribution (Dec 2026)
+
+Would a market-regime filter rescue a model? `analysis/cli/regime_attribution.py`
+tags every signal (no portfolio slots, so the same trades before and after
+costs) with the regime on its signal day and reports win rate, profit
+factor and mean return per bucket, gross and net, over 2000–2006,
+2007–2012, 2013–2018 and 2019–2023. It never touches the hold-out.
+
+```bash
+python -m analysis.cli.regime_attribution --db stockdb/stockdb.db   # ~1.5 min, writes analysis/results/regime_attribution.json
+```
+
+Tags, fixed before looking: XAO above its 200-day SMA; XAO 20-day realised
+volatility over its 252-day value above 1.25; breadth (share of the
+tradeable universe above its own 200-day SMA) above 50%. Net = core
+variant (slippage) less 0.2% brokerage. "Case A" (a regime filter would
+work) = a bucket with net profit factor ≥ 1.3 on ≥ 200 trades and > 1 in
+3 of the 4 sub-periods with ≥ 30 of its trades.
+
+Findings:
+- **Model 2:** gross profit factor about 1.0 in every bucket; net 0.25–0.71
+  in every bucket with real numbers. No regime edge.
+- **Model 1:** no bucket qualifies. It does better in weak markets (below
+  the 200-day, high volatility, low breadth: net PF 1.06), the opposite of
+  the usual "trend filter" routing, but 2000–2018 sub-periods are all
+  below 1 and the 2019–2023 gain is March 2020 alone (2022's bear: PF 0.72).
+- **Model 3:** every bucket "qualifies", so it isn't regime-specific: it's
+  the 2000–2018 survivorship result found above (2000–2006 net PF 6.4).
+  In 2019–2023 it's flat overall (0.99); weak-market signals did better
+  (driven by mid-2020; 2022 PF 0.73).
+
+Conclusion: case B. A regime filter doesn't rescue any model.
+
 ### Website — `/strategies` in asx-web
 
 ```bash
