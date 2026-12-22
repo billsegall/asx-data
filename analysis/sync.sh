@@ -72,11 +72,8 @@ python3 -m analysis.cli.run_warrants \
     --db "$LOCAL_DB" \
     --output-dir "$RESULTS_DIR"
 
-echo ""
-echo "==> Running Kronos backtest..."
-python3 -m analysis.cli.run_kronos_backtest \
-    --db "$LOCAL_DB" \
-    --output-dir "$RESULTS_DIR"
+# Kronos (predictions, nightly backtest, import to kronos_predictions) was retired on
+# 2026-12-22: no skill on liquid stocks. See README, Kronos Predictions.
 
 # Announcement-type correlation (experimental) -- pulls announcements.db from
 # $HARRI separately since it lives in a sibling repo (asx-announcements), not
@@ -129,13 +126,7 @@ if [[ $SKIP_PUSH -eq 0 ]]; then
     # Verified directly against production: 21MB, full results dir, ~1s.
     echo "==> Pushing results to $HARRI..."
     if ! rsync -avz "$RESULTS_DIR/" "$HARRI:$REMOTE_BASE/analysis/results/"; then
-        echo "WARNING: push to $HARRI failed -- some result files may be stale. Kronos import (below) still attempted independently." >&2
-    fi
-    echo "==> Importing Kronos predictions to history DB on $HARRI..."
-    if ! ssh "$HARRI" "cd $REMOTE_BASE && test -f analysis/results/predictions_kronos.json && python3 -m analysis.cli.import_kronos_predictions \
-        --db stockdb/stockdb.db \
-        --json analysis/results/predictions_kronos.json"; then
-        echo "WARNING: Kronos import failed, or predictions_kronos.json is missing/stale on $HARRI." >&2
+        echo "WARNING: push to $HARRI failed -- some result files may be stale." >&2
     fi
     echo "==> Done. Results live at /api/analysis/signals etc."
 else

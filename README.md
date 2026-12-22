@@ -426,6 +426,8 @@ Pairs tracked:
 
 ## Kronos Predictions
 
+**Retired 2026-12-22.** `sync.sh` no longer runs it, so `kronos_predictions` and `backtest_kronos.json` stop at 2026-12-21. The code and weights are kept; `run_predictions --kronos` still runs it by hand. Why: rank IC 0.006 (t 0.4) over 93 dates for stocks trading ≥ $250k/day. Inference used a 400-day window on a model fine-tuned on 128-day ones, so forecast size tracked each stock's 400-day price spread and some fell below −100%. A 128-day window fixed that but showed no skill either.
+
 Snapshot history of Kronos model prediction runs. One row per (run, symbol). Enables comparison across runs on the dashboard Kronos Top Picks panel.
 
 ### `kronos_predictions`
@@ -440,13 +442,13 @@ Snapshot history of Kronos model prediction runs. One row per (run, symbol). Ena
 | `name` | `TEXT` | Company name |
 | `industry` | `TEXT` | Industry group |
 
-Populated by the Kronos analysis pipeline on realiti (GPU machine), synced to harri via `analysis/sync.sh`. Predictions stored via `POST /api/analysis/kronos-predictions`.
+Was populated by the Kronos analysis pipeline on realiti (GPU machine), synced to harri via `analysis/sync.sh`. Predictions stored via `POST /api/analysis/kronos-predictions`.
 
 `GET /api/analysis/kronos-predictions` — latest run. `GET /api/analysis/kronos-predictions/history` — all historical runs for comparison.
 
 ### Kronos backtest
 
-`analysis/cli/run_kronos_backtest.py` (run nightly by `sync.sh` on realiti) writes `analysis/results/backtest_kronos.json`: per-date forecasts and actual returns, IC summary, and net-of-fee top-N portfolios. `--pred-len N` forecasts and holds N trading days (default 5) and writes `backtest_kronos_<N>d.json`; dates step by N so holds never overlap. Rules:
+`analysis/cli/run_kronos_backtest.py` (by hand; nightly until 2026-12-22) writes `analysis/results/backtest_kronos.json`: per-date forecasts and actual returns, IC summary, and net-of-fee top-N portfolios. `--pred-len N` forecasts and holds N trading days (default 5) and writes `backtest_kronos_<N>d.json`; dates step by N so holds never overlap. Rules:
 
 - Dates are the AEST trading day (`endofday.date` is midnight AEST, 14:00 UTC the day before).
 - Entry is the eval day's close; a symbol that didn't trade that day is left out. Forecasts skip symbols with no trade in the last 7 days.

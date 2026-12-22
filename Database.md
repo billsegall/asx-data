@@ -314,7 +314,7 @@ ML forward-return predictions from the Kronos fine-tuned model. Each run generat
 | `name` | `TEXT` | Company name at time of prediction |
 | `industry` | `TEXT` | Industry at time of prediction |
 
-Populated by GPU pipeline on realiti; results rsync'd to harri. Indexed on `generated_at` and `symbol`.
+Retired 2026-12-22: the last run is 2026-12-21. Indexed on `generated_at` and `symbol`.
 API: `GET /api/kronos/latest`, `GET /api/kronos/history`.
 
 ### `eod_fetch_failures`
@@ -344,7 +344,7 @@ Computed live at query time: `symbols.shares × latest close from endofday`. No 
 - Fundamentals: `fetch_fundamentals.py` (yfinance, weekly)
 - Financials: `fetch_financials.py` (yfinance, as needed)
 - Dividends: `fetch_dividends.py` (yfinance, monthly)
-- Kronos predictions: GPU pipeline on realiti, rsync'd to harri
+- Kronos predictions: retired 2026-12-22, no longer updated
 
 ---
 

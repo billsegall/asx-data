@@ -1,5 +1,6 @@
 #!/bin/bash
-# Trigger Kronos predictions + backtest on the GPU analysis machine.
+# Trigger the nightly analysis (sync.sh) on the GPU machine. Named for Kronos, which
+# sync.sh no longer runs (retired 2026-12-22).
 # Called from harri crontab; SSHes to GPU host and runs sync.sh there.
 #
 # Requires in asx-data/.env:
@@ -34,7 +35,7 @@ if ! ensure_realiti_up | tee -a "$LOG"; then
     exit 1
 fi
 
-echo "[$(date -u +%Y-%m-%dT%H:%M:%SZ)] Triggering Kronos refresh on $REALITI_HOST" | tee -a "$LOG"
+echo "[$(date -u +%Y-%m-%dT%H:%M:%SZ)] Triggering analysis on $REALITI_HOST" | tee -a "$LOG"
 echo "[$(date -u +%Y-%m-%dT%H:%M:%SZ)] Remote log: $REALITI_HOST:$REMOTE_LOG" | tee -a "$LOG"
 
 # Launch sync.sh detached. `-f` tells the SSH CLIENT ITSELF to background
