@@ -2699,6 +2699,14 @@ def api_analysis_announcement_correlations_detail(type_, horizon):
 # ---------------------------------------------------------------------------
 
 BACKTEST_START_TS = 1740787200  # 2025-03-01 UTC
+
+
+def _session_ds(ts):
+    """'YYYY-MM-DD' trading day of an endofday/shorts timestamp. They are
+    midnight in Brisbane or Sydney, 14:00 or 13:00 UTC the day before, so the
+    plain UTC date is a day early (Monday's session read as Sunday)."""
+    return datetime.datetime.fromtimestamp(ts + 12 * 3600, datetime.timezone.utc).strftime('%Y-%m-%d')
+
 _BT_POSITION_SIZE = 1000
 _BT_FEE_FLAT      = 6.0
 _BT_FEE_PCT       = 0.0008   # 0.08%
@@ -2868,7 +2876,7 @@ def _run_backtest(cfg):
     eod = {}
     date_set = set()
     for symbol, ts, open_p, close_p in rows:
-        ds = datetime.datetime.utcfromtimestamp(ts).strftime('%Y-%m-%d')
+        ds = _session_ds(ts)
         eod.setdefault(symbol, {})[ds] = (open_p, close_p)
         date_set.add(ds)
 
@@ -3453,12 +3461,12 @@ def _run_signal_backtest(cfg):
 
     date_set_all = set()
     for symbol, ts, o, h, l, c, vol in eod_rows:
-        ds = datetime.datetime.utcfromtimestamp(ts).strftime('%Y-%m-%d')
+        ds = _session_ds(ts)
         sym_eod.setdefault(symbol, []).append((ds, o, h, l, c, vol))
         date_set_all.add(ds)
 
     for symbol, ts, short_pct in short_rows:
-        ds = datetime.datetime.utcfromtimestamp(ts).strftime('%Y-%m-%d')
+        ds = _session_ds(ts)
         sym_short.setdefault(symbol, {})[ds] = short_pct
 
     full_calendar = sorted(date_set_all)
