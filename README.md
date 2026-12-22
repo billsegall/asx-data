@@ -54,6 +54,13 @@ Deliberately deferred: composite `(symbol, exchange)` primary keys, the `WHERE s
 
 ## The database
 
+**Backup:** cron takes a WAL-safe snapshot at 05:48 every night (`.backup`, then
+`PRAGMA integrity_check`) and replaces `stockdb/stockdb.db.backup.nightly` only if the check
+passes; a failure keeps the previous snapshot and goes to cron mail. The server's 06:15 archive
+copies that snapshot every night, never the live file, which can change mid-copy. To restore:
+stop `asx-backend`, move `stockdb.db` and its `-wal`/`-shm` aside, copy the snapshot in as
+`stockdb.db`, start the service.
+
 See `Database.md` for the full schema. Summary of tables:
 
 ### symbols
