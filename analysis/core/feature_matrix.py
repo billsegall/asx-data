@@ -2,10 +2,12 @@
 # All rights reserved. See LICENSE for details.
 """Build (N_sym × N_dates) GPU tensors from EOD + shorts DataFrames.
 
-Parquet cache is keyed by (split, latest EOD date, shorts rows and latest date) to
-auto-invalidate when the DB updates.
+Parquet cache: keyed by split plus the latest date, row count and total of the data, so it
+auto-invalidates when the DB updates or corrects history. Only the newest set per split
+is kept.
 """
 
+import glob
 import hashlib
 import os
 import time
@@ -47,26 +49,36 @@ class FeatureMatrix:
     # Cache helpers
     # ------------------------------------------------------------------
 
-    def _cache_key(self) -> str:
-        max_date = self.eod_df['date'].max()
-        # Shorts too: they can be corrected or filled in without a new trading day
-        shorts = f"{len(self.shorts_df)}:{self.shorts_df['date'].max() if len(self.shorts_df) else ''}"
-        h = hashlib.md5(f"{self.split}:{max_date}:{shorts}".encode()).hexdigest()[:12]
-        return h
-
     def _cache_path(self, name: str) -> str:
-        key = self._cache_key()
-        return os.path.join(self.cache_dir, f"{name}_{key}.parquet")
-
-    def _cache_exists(self, names: list[str]) -> bool:
-        return all(os.path.exists(self._cache_path(n)) for n in names)
+        # Not just the latest date: past prices are restated for splits, short data gets
+        # filled in, and the training split's latest date never changes at all.
+        eod, shorts = self.eod_df, self.shorts_df
+        key = f"{self.split}:{eod['date'].max()}:{len(eod)}:{float(eod['close'].sum())!r}"
+        if name == 'short_pct':
+            key += f":{len(shorts)}:{shorts['date'].max()}:{float(shorts['short'].sum())!r}"
+        h = hashlib.md5(key.encode()).hexdigest()[:12]
+        return os.path.join(self.cache_dir, f"{name}_{self.split}_{h}.parquet")
 
     def _save_cache(self, pivots: dict[str, pd.DataFrame]):
+        """Save, then drop this split's older files: each new trading day makes a new set
+        (about 170 MB), and an old one is never read again."""
         for name, df in pivots.items():
-            df.to_parquet(self._cache_path(name))
+            path = self._cache_path(name)
+            df.to_parquet(path)
+            for old in glob.glob(os.path.join(glob.escape(self.cache_dir), f"{name}_{self.split}_*.parquet")):
+                if old != path:
+                    os.remove(old)
 
-    def _load_cache(self, names: list[str]) -> dict[str, pd.DataFrame]:
-        return {n: pd.read_parquet(self._cache_path(n)) for n in names}
+    def _cached(self, names: list[str], build) -> dict[str, pd.DataFrame]:
+        """The named pivots from the cache, or from build() and then cached."""
+        if all(os.path.exists(self._cache_path(n)) for n in names):
+            print(f"[FeatureMatrix] Loading {names[0]}{'...' if names[1:] else ''} from parquet cache ({self.split})")
+            return {n: pd.read_parquet(self._cache_path(n)) for n in names}
+        t0 = time.time()
+        pivots = build()
+        self._save_cache(pivots)
+        print(f"[FeatureMatrix] {names[0]}{'...' if names[1:] else ''} pivoted and cached in {time.time()-t0:.1f}s ({self.split})")
+        return pivots
 
     # ------------------------------------------------------------------
     # Build
@@ -77,21 +89,17 @@ class FeatureMatrix:
         if self._features is not None:
             return self._features
 
-        cache_names = ['close', 'open', 'high', 'low', 'volume', 'short_pct']
-        if self._cache_exists(cache_names):
-            print(f"[FeatureMatrix] Loading from parquet cache ({self.split})")
-            pivots = self._load_cache(cache_names)
-        else:
-            print(f"[FeatureMatrix] Building pivot tables ({self.split})...")
-            t0 = time.time()
-            pivots = self._build_pivots()
-            self._save_cache(pivots)
-            print(f"[FeatureMatrix] Pivots built and cached in {time.time()-t0:.1f}s")
+        pivots = self._cached(['close', 'open', 'high', 'low', 'volume'], self._build_prices)
+        dates = pivots['close'].index
+        if len(self.shorts_df) > 0:
+            pivots.update(self._cached(['short_pct'], lambda: self._build_shorts(dates)))
+        else:   # callers that don't need shorts; not worth a cache file
+            pivots['short_pct'] = pd.DataFrame(index=dates, dtype=float)
 
         self._assemble(pivots)
         return self._features
 
-    def _build_pivots(self) -> dict[str, pd.DataFrame]:
+    def _build_prices(self) -> dict[str, pd.DataFrame]:
         eod = self.eod_df.copy()
 
         # Deduplicate: keep last row per (date, symbol) — duplicates exist in EOD data
@@ -105,16 +113,11 @@ class FeatureMatrix:
         for col in ('open', 'high', 'low', 'close', 'volume'):
             pivots[col] = eod.pivot(index='date', columns='symbol', values=col)
 
-        # Shorts: pivot and reindex to EOD dates
-        eod_dates = pivots['close'].index
-        if len(self.shorts_df) > 0:
-            spiv = self.shorts_df.pivot(index='date', columns='symbol', values='short')
-            spiv = spiv.reindex(eod_dates, method='ffill')
-        else:
-            spiv = pd.DataFrame(index=eod_dates, dtype=float)
-
-        pivots['short_pct'] = spiv
         return pivots
+
+    def _build_shorts(self, eod_dates) -> dict[str, pd.DataFrame]:
+        spiv = self.shorts_df.pivot(index='date', columns='symbol', values='short')
+        return {'short_pct': spiv.reindex(eod_dates, method='ffill')}
 
     def _assemble(self, pivots: dict[str, pd.DataFrame]):
         """Align columns, compute derived features, move to GPU."""

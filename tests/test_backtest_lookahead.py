@@ -55,3 +55,23 @@ def test_feature_matrix_shorts_lag_and_cache(tmp_path):
     assert all(v != v for v in got[:4]) and got[4:] == [0.0, 1.0, 2.0]
     # filling in earlier short data must not be hidden by the cache
     assert column(shorts.iloc[1:])[5:] == [1.0, 2.0] and column(shorts.iloc[1:])[4] != 0.0
+
+
+def test_feature_cache_keeps_only_the_newest_set_per_split(tmp_path):
+    pytest.importorskip('torch')
+    pd = pytest.importorskip('pandas')
+    from analysis.core.feature_matrix import FeatureMatrix
+    eod = pd.DataFrame({'symbol': 'BHP', 'date': pd.to_datetime(DAYS), 'open': 1.0, 'high': 1.0, 'low': 1.0,
+                        'close': 1.0, 'volume': 100.0})
+    shorts = pd.DataFrame({'symbol': 'BHP', 'date': pd.to_datetime(DAYS), 'short': 1.0})
+    (tmp_path / 'strategy_panel_x.pkl').write_text('other cache')
+    for split, days in (('train', 5), ('all', 6), ('all', 7)):
+        FeatureMatrix(eod[:days], shorts[:days], split=split, cache_dir=str(tmp_path)).build()
+    # The announcement analysis passes no shorts: it reuses the prices and evicts nothing
+    before = sorted(tmp_path.iterdir())
+    none = FeatureMatrix(eod, pd.DataFrame(columns=['symbol', 'date', 'short']), split='all', cache_dir=str(tmp_path))
+    assert all(v != v for v in none.build()['short_pct'][0].cpu().tolist())
+    assert sorted(tmp_path.iterdir()) == before
+    names = sorted(p.name.rsplit('_', 1)[0] for p in tmp_path.glob('*.parquet'))
+    assert names == sorted(f'{n}_{s}' for n in ('close', 'open', 'high', 'low', 'volume', 'short_pct') for s in ('all', 'train'))
+    assert (tmp_path / 'strategy_panel_x.pkl').exists()

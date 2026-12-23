@@ -71,7 +71,7 @@ def collapse_to_calendar_days(close: torch.Tensor, mask: torch.Tensor, dates: np
     distinct calendar day, so every downstream trading-day count (lag,
     horizon shift) this module computes is exact. For symbols with a valid
     value on more than one source column sharing a day (rare), the last one
-    wins -- matching FeatureMatrix._build_pivots' own "keep last" dedup
+    wins -- matching FeatureMatrix._build_prices' own "keep last" dedup
     convention for duplicate (date, symbol) rows.
 
     close2 is carried over whenever a raw close value EXISTS (non-NaN),
