@@ -162,6 +162,18 @@ class StockDB:
         return (name, industry, shares)
 
 
+def shorts_files_2022(shorts_dir='shorts'):
+    '''Return {path: date format} for every yearly shorts file in the 2022+ layout.
+
+    Found on disk, not listed by hand, so a new year loads as soon as
+    fetch_shorts.py has downloaded its first file.'''
+    files = {}
+    for path in sorted(glob.glob(f'{shorts_dir}/[0-9][0-9][0-9][0-9].csv')):
+        if int(path[-8:-4]) >= 2022:
+            files[path] = '%d/%m/%Y'
+    return files
+
+
 # When run we populate our database which requires some
 # knowledge of our collected raw data
 if __name__ == "__main__":
@@ -287,13 +299,7 @@ if __name__ == "__main__":
         }
 
         # And they're inconsistent in their file formats as well as of 2022
-        filedateformats_2022 = {
-            'shorts/2022.csv' : '%d/%m/%Y',
-            'shorts/2023.csv' : '%d/%m/%Y',
-            'shorts/2024.csv' : '%d/%m/%Y',
-            'shorts/2025.csv' : '%d/%m/%Y',
-            'shorts/2026.csv' : '%d/%m/%Y',
-        }
+        filedateformats_2022 = shorts_files_2022()
 
         # The ASX have some days with bad data
         # https://asic.gov.au/regulatory-resources/markets/short-selling/short-selling-reports-notice/
@@ -393,9 +399,11 @@ if __name__ == "__main__":
                         try:
                             dt = time.mktime(time.strptime(date, fmt))
                             #print("date:", date)
-                        except Exception as e:
-                            print("Failed on:", date, fmt)
-                            print(e)
+                        except ValueError as e:
+                            # Stop: carrying on would file this column
+                            # under the previous column's date
+                            print("Failed on:", f, date, fmt, e, file=sys.stderr)
+                            sys.exit(1)
                         if not dt in baddates:
                             dates.append(dt)
                         else:

@@ -5,7 +5,7 @@ The web frontend lives in a separate repo: [asx-web](https://github.com/billsega
 
 ## ASX short data
 
-Daily short positions fetched from [ASIC](https://asic.gov.au/regulatory-resources/markets/short-selling/short-position-reports-table/) via `fetch_shorts.py`. Data goes back to 2010. Raw CSV files stored in `shorts/YYYY.csv`.
+Daily short positions fetched from [ASIC](https://asic.gov.au/regulatory-resources/markets/short-selling/short-position-reports-table/) via `fetch_shorts.py`. Data goes back to 2010. Raw CSV files stored in `shorts/YYYY.csv`. The loader (`stockdb.py --shorts`) picks up each new year's file by itself and adds only days newer than the latest in the database, so an older gap is not filled by reloading. It stops if a 2022+ file has a date it can't read. If ASIC blocks the download, save the newest `RR<date>-001-SSDailyYTD.csv` from a browser as `shorts/YYYY.csv` (LF line endings) and run the loader from `stockdb/`.
 
 ## ASX price data
 

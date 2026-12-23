@@ -4,8 +4,9 @@
 # Download ASIC short selling YTD CSV files.
 #
 # The ASIC JSON index covers 2010-present but the CSV format changed in 2022,
-# so this script only targets 2022 onward (matching filedateformats_2022 in
-# stockdb.py).  Files for 2010-2021 were downloaded manually and are left alone.
+# so this script only targets 2022 onward (loaded by shorts_files_2022() in
+# stockdb.py, which picks up new years by itself).  Files for 2010-2021 were
+# downloaded manually and are left alone.
 #
 # Usage:
 #   python3 fetch_shorts.py          # refresh current + previous year, fill gaps
@@ -88,13 +89,6 @@ def main():
         print(f'Downloaded: {", ".join(fetched)}')
     if skipped:
         print(f'Skipped (already complete): {", ".join(skipped)}')
-
-    # Remind user to update filedateformats_2022 in stockdb.py for any new years
-    known_years = {2022, 2023, 2024, 2025, 2026}
-    new_years   = [y for y in fetched if int(y) not in known_years]
-    if new_years:
-        print()
-        print(f'NOTE: add {new_years} to filedateformats_2022 in stockdb.py')
 
 if __name__ == '__main__':
     main()
