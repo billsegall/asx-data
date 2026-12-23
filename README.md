@@ -434,6 +434,14 @@ Pairs tracked:
 
 ---
 
+## Backtests use only what was known on the day
+
+- **Short positions**: ASIC publishes a day's figures four trading days later. `SHORT_PUBLICATION_LAG = 4` (in `backend/api.py` for `/api/analysis/signal-backtests`, and in `analysis/core/feature_matrix.py` for the IC sweep, signals and GPU backtests) makes a signal on day S use figures for S-4 at the latest, traded at the next open. Until 2026-12-23 they used day S's own figures.
+- **Fundamentals** (`f_` factors): the weekly snapshot current on the day. Snapshots start 2026-03-17, so those backtests do too. Until 2026-12-23 today's figures were applied to every past date.
+- **Not handled**: only currently listed companies are tested (survivorship), which flatters results.
+- `FeatureMatrix`'s parquet cache key includes the shorts row count and latest date, so filled or corrected short data isn't hidden by an old cache.
+- The IC sweep (`python3 -m analysis.cli.run_discovery`, on the GPU machine) and `run_portfolio_backtest` are run by hand; last run 2026-12-23.
+
 ## Kronos Predictions
 
 **Retired 2026-12-22.** `sync.sh` no longer runs it, so `kronos_predictions` and `backtest_kronos.json` stop at 2026-12-21. The code and weights are kept; `run_predictions --kronos` still runs it by hand. Why: rank IC 0.006 (t 0.4) over 93 dates for stocks trading ≥ $250k/day. Inference used a 400-day window on a model fine-tuned on 128-day ones, so forecast size tracked each stock's 400-day price spread and some fell below −100%. A 128-day window fixed that but showed no skill either.

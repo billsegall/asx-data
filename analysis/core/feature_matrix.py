@@ -2,7 +2,8 @@
 # All rights reserved. See LICENSE for details.
 """Build (N_sym × N_dates) GPU tensors from EOD + shorts DataFrames.
 
-Parquet cache is keyed by (split, max_eod_date_hash) to auto-invalidate when DB updates.
+Parquet cache is keyed by (split, latest EOD date, shorts rows and latest date) to
+auto-invalidate when the DB updates.
 """
 
 import hashlib
@@ -11,6 +12,10 @@ import time
 import numpy as np
 import pandas as pd
 import torch
+
+# ASIC publishes a day's short positions four trading days later, so a signal computed
+# on day T can only use the figures for T-4. Same rule as backend/api.py.
+SHORT_PUBLICATION_LAG = 4
 
 DEVICE = 'cuda' if torch.cuda.is_available() else 'cpu'
 
@@ -44,7 +49,9 @@ class FeatureMatrix:
 
     def _cache_key(self) -> str:
         max_date = self.eod_df['date'].max()
-        h = hashlib.md5(f"{self.split}:{max_date}".encode()).hexdigest()[:12]
+        # Shorts too: they can be corrected or filled in without a new trading day
+        shorts = f"{len(self.shorts_df)}:{self.shorts_df['date'].max() if len(self.shorts_df) else ''}"
+        h = hashlib.md5(f"{self.split}:{max_date}:{shorts}".encode()).hexdigest()[:12]
         return h
 
     def _cache_path(self, name: str) -> str:
@@ -142,8 +149,9 @@ class FeatureMatrix:
         low_t   = _to_tensor(pivots['low'],    symbols)
         vol_t   = _to_tensor(pivots['volume'], symbols)
 
-        # Short pct: only symbols present in shorts pivot
-        short_piv = pivots['short_pct']
+        # Short pct: only symbols present in shorts pivot. Column T holds what was
+        # published by then, not day T's own figure.
+        short_piv = pivots['short_pct'].shift(SHORT_PUBLICATION_LAG)
         short_t = _to_tensor(short_piv, symbols)  # NaN where no shorts data
 
         # Validity mask: close is non-NaN and volume > 0

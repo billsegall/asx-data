@@ -3170,7 +3170,7 @@ SIGNAL_BT_CONFIGS = [
     {
         'id': 's7',
         'name': 'Short Interest Z-Score',
-        'description': 'Stocks with elevated short interest relative to their own 20-day history tend to underperform. Buy lowest short_z20, lag 1. IC_IR −0.116, 100% same-sign across all lags.',
+        'description': 'Stocks with elevated short interest relative to their own 20-day history tend to underperform. Buy lowest short_z20, lag 1. IC_IR −0.090, 100% same-sign across all lags.',
         'params': {
             'factor': 'short_z20',
             'lag': 1,
@@ -3194,7 +3194,7 @@ SIGNAL_BT_CONFIGS = [
     {
         'id': 's9',
         'name': 'Short Trend (20-day slope)',
-        'description': 'Rising short interest trend predicts underperformance. Buy lowest short_slope20 stocks, lag 1. IC_IR −0.047, 95% same-sign — weakest of the directional set.',
+        'description': 'Rising short interest trend predicts underperformance. Buy lowest short_slope20 stocks, lag 1. IC_IR −0.046, significant at lag 1 only — weakest of the directional set.',
         'params': {
             'factor': 'short_slope20',
             'lag': 1,
@@ -3219,7 +3219,8 @@ SIGNAL_BT_CONFIGS = [
             'no_overlap': True,
         },
     },
-    # Fundamentals-based configs (use weekly Yahoo Finance snapshot; factor prefix 'f_')
+    # Fundamentals-based configs (use the weekly Yahoo Finance snapshot known on the day, so they
+    # start at the first one, March 2026; factor prefix 'f_')
     {
         'id': 'f1',
         'name': 'Low P/E',
@@ -3276,6 +3277,29 @@ _signal_bt_thread = None  # background computation thread
 
 SIGNAL_BT_LOOKBACK = 60  # extra days before backtest start for rolling calculations
 
+# ASIC publishes a day's short positions four trading days later. The figures for
+# session D reach us before the open that follows session D+4, so a signal on day S,
+# traded at the next open, can use short data up to S-4 and no later.
+SHORT_PUBLICATION_LAG = 4
+
+
+def _published_shorts(short_by_date, calendar, lag=None):
+    """Re-key one symbol's {session: short %} by the session it can first be used on."""
+    lag = SHORT_PUBLICATION_LAG if lag is None else lag
+    out = {}
+    for ds, pct in short_by_date.items():
+        i = bisect.bisect_left(calendar, ds) + lag
+        if i < len(calendar):
+            out[calendar[i]] = pct
+    return out
+
+
+def _known_fundamentals(snapshots, date_str):
+    """The newest fundamentals dated on or before date_str. snapshots: [(date, dict)],
+    oldest first. None before the first one: later figures weren't known then."""
+    i = bisect.bisect_right([d for d, _ in snapshots], date_str)
+    return snapshots[i - 1][1] if i else None
+
 
 def _linreg_slope(ys):
     """Least-squares slope of ys (x = 0..n-1). Returns None if fewer than 2 points."""
@@ -3313,10 +3337,10 @@ def _compute_factor(factor, history_eod, history_short, date_str, sym_fund=None)
     history_eod:   list of (open, high, low, close, volume) sorted by date ascending,
                    including date_str at index [-1].
     history_short: list of short_pct values aligned to the same dates, may have None gaps.
-    sym_fund:      dict of fundamentals column -> value (weekly snapshot) or None.
+    sym_fund:      dict of fundamentals column -> value known on date_str, or None.
     Returns float or None.
     """
-    # Fundamentals factors — static weekly snapshot, column name follows 'f_' prefix
+    # Fundamentals factors — latest weekly snapshot at the time, column name follows 'f_' prefix
     if factor.startswith('f_'):
         if not sym_fund:
             return None
@@ -3435,23 +3459,22 @@ def _run_signal_backtest(cfg):
         all_symbols + [load_start_ts]
     ).fetchall()
 
-    # Load fundamentals snapshot (for f_ prefixed factors)
+    # Load the weekly fundamentals snapshots (for f_ prefixed factors)
     _FUND_COLS = [
         'trailing_pe','forward_pe','price_to_book','enterprise_to_ebitda',
         'profit_margins','return_on_equity','return_on_assets','revenue_growth',
         'earnings_growth','dividend_yield','payout_ratio','debt_to_equity',
         'current_ratio','beta',
     ]
-    sym_fund = {}
+    sym_fund = {}  # symbol -> [(snapshot date, {column: value})], oldest first
     try:
         fund_rows = sconn.execute(
-            f"SELECT symbol, {','.join(_FUND_COLS)} FROM fundamentals"
-            f" WHERE symbol IN ({ph})"
-            f" AND (symbol, date) IN (SELECT symbol, MAX(date) FROM fundamentals GROUP BY symbol)",
+            f"SELECT symbol, date, {','.join(_FUND_COLS)} FROM fundamentals"
+            f" WHERE symbol IN ({ph}) ORDER BY symbol, date",
             all_symbols
         ).fetchall()
         for row in fund_rows:
-            sym_fund[row[0]] = dict(zip(_FUND_COLS, row[1:]))
+            sym_fund.setdefault(row[0], []).append((row[1][:10], dict(zip(_FUND_COLS, row[2:]))))
     except Exception:
         pass  # fundamentals table may not be populated yet
 
@@ -3472,7 +3495,10 @@ def _run_signal_backtest(cfg):
         sym_short.setdefault(symbol, {})[ds] = short_pct
 
     full_calendar = sorted(date_set_all)
+    sym_short = {sym: _published_shorts(m, full_calendar) for sym, m in sym_short.items()}
     backtest_start_str = datetime.datetime.utcfromtimestamp(BACKTEST_START_TS).strftime('%Y-%m-%d')
+    if sym_fund and not multi and params['factor'].startswith('f_'):
+        backtest_start_str = max(backtest_start_str, min(snaps[0][0] for snaps in sym_fund.values()))
     backtest_calendar = [d for d in full_calendar if d >= backtest_start_str]
     if len(backtest_calendar) < 3:
         return None
@@ -3561,7 +3587,8 @@ def _run_signal_backtest(cfg):
                     if ld != signal_date:
                         continue  # no data on this exact date
                 val = _compute_factor(factor, eod_h, short_h, signal_date,
-                                     sym_fund=sym_fund.get(symbol))
+                                     sym_fund=_known_fundamentals(sym_fund.get(symbol, []), signal_date)
+                                     if factor.startswith('f_') else None)
                 if val is None:
                     continue
                 factor_vals[symbol] = val
@@ -3689,7 +3716,7 @@ def _run_signal_backtest(cfg):
         'fee_flat':        _BT_FEE_FLAT,
         'fee_pct':         _BT_FEE_PCT,
         'start_balance':   _BT_START_BALANCE,
-        'backtest_start':  '2025-03-01',
+        'backtest_start':  backtest_start_str,
         'no_overlap':      no_overlap,
     }
     if multi:
