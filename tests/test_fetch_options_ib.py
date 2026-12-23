@@ -38,25 +38,13 @@ def _make_db():
 
 
 def _phase3_query(db):
-    """Run the Phase 3 stale-detection query and return pending dict."""
-    stale_rows = db.execute("""
-        SELECT o.option_symbol, o.exercise,
-               e.date AS event_ts, e.ratio, e.description
-        FROM asx_options o
-        JOIN corporate_events e ON e.symbol = o.share_symbol
-        WHERE e.event_type IN ('consolidation', 'split')
-          AND e.date > strftime('%s', o.fetched_at)
-        ORDER BY o.option_symbol, e.date
-    """).fetchall()
-
-    pending = {}
-    for row in stale_rows:
-        sym = row['option_symbol']
-        if sym not in pending:
-            pending[sym] = {'original': row['exercise'], 'exercise': row['exercise'], 'descriptions': []}
-        pending[sym]['exercise'] = round(pending[sym]['exercise'] / row['ratio'], 6)
-        pending[sym]['descriptions'].append(row['description'])
-    return pending
+    """Run Phase 3 and return the adjusted options: {code: {exercise, descriptions}}."""
+    import fetch_options_ib
+    before = {r[0] for r in db.execute('SELECT option_symbol FROM asx_options WHERE note IS NULL')}
+    fetch_options_ib.adjust_for_splits(db)
+    return {r['option_symbol']: {'exercise': r['exercise'], 'descriptions': r['note'].split(', ')}
+            for r in db.execute('SELECT * FROM asx_options WHERE note IS NOT NULL')
+            if r['option_symbol'] in before}
 
 
 def _ts(date_str):

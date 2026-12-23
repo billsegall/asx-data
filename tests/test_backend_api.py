@@ -215,6 +215,13 @@ class TestEnrichEndpoint:
         assert result[sym]['expiry'] == expiry
         assert 'expiry' not in result.get('BHP', {})
 
+    def test_untraded_option_has_an_empty_chart(self):
+        """A newly listed option has a page before its first trade."""
+        untraded = [o['option_symbol'] for o in _get('/options') if o['eod_price'] is None]
+        if not untraded:
+            pytest.skip('every listed option has traded')
+        assert _get(f'/api/stock/{untraded[0]}')['ohlcv'] == []
+
     def test_concurrent_requests_do_not_500(self):
         """Regression test: StockDB used to share one sqlite3 connection
         across every request thread (Flask's `flask run` serves on a thread

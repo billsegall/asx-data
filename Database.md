@@ -570,7 +570,10 @@ Audit log for admin-toggled per-user feature flags.
 | `fetched_at` | `TEXT NOT NULL DEFAULT (datetime('now'))` | When last refreshed |
 | `exchange` | `TEXT NOT NULL DEFAULT 'ASX'` | Exchange code; only `'ASX'` populated |
 
-Populated by `asx-data/scripts/fetch_options_ib.py` (weekly from IB Gateway) and `fetch_options_eod.py` (daily EOD prices into `endofday`). EOD prices joined at query time from `endofday` on `option_symbol`.
+Rows are added by `asx-data/scripts/fetch_options_filings.py` (weekdays, from company filings) and refreshed by `fetch_options_ib.py` (weekly, IB Gateway). `fetch_options_eod.py` stores daily EOD prices in `endofday`, joined at query time on `option_symbol`.
+
+### `endofday_former`
+Same columns as `endofday`, plus `moved_at`. Prices of an earlier option whose ASX code has since been given to a new one, moved out of `endofday` by `fetch_options_filings.py` so they don't show on the new option's chart.
 
 ### `symbol_changes`
 | Column | Type | Notes |

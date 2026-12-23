@@ -423,7 +423,9 @@ def api_stock(symbol):
     # just return empty series (same as a stock the day it lists).
     has_eod = c.execute('SELECT 1 FROM endofday WHERE symbol = ? LIMIT 1', (symbol,)).fetchone()
     in_symbols = c.execute('SELECT 1 FROM symbols WHERE symbol = ?', (symbol,)).fetchone()
-    if not has_eod and not in_symbols:
+    # Nor for a newly listed option that hasn't traded
+    is_option = c.execute('SELECT 1 FROM asx_options WHERE option_symbol = ?', (symbol,)).fetchone()
+    if not has_eod and not in_symbols and not is_option:
         abort(404)
 
     name, industry, shares = stocks.LookupSymbol(symbol)

@@ -279,7 +279,7 @@ Detail chart at `/commodity/<id>` shows full historical price series with range 
 
 ## ASX Warrant Data
 
-ASX-listed warrants (structured products traded like options) are tracked in the `asx_options` table in `stockdb.db`. Data comes from IB Gateway with Markit as fallback.
+ASX-listed warrants (structured products traded like options) are tracked in the `asx_options` table in `stockdb.db`. New options are found in company filings; prices and terms come from IB Gateway, with Markit as fallback for prices.
 
 ### asx_options
 option_symbol | expiry | exercise | share_symbol | share_name | note | fetched_at
@@ -292,16 +292,26 @@ The `note` field is for human annotations only (e.g. `post 1:50 consol`). IB's o
 
 ### Fetch scripts
 
+#### `fetch_options_filings.py [--db <db>] [--announcements <dir>] [--dry-run]`
+Adds newly listed options. This is the only script in use that adds rows to `asx_options` (`fetch_options.py`'s source site no longer works).
+
+- **Which options exist**: every Appendix 2A/3G ends with the company's full list of quoted securities (section 4.1: `FAUO : OPTION EXPIRING 31-DEC-2028`). The newest list per company is taken as what it has listed now. Read from `asx-announcements`: `announcements.db` and its `.cache/text` copies, last 400 days, a few seconds.
+- **Exercise price**: those lines don't give it. IB is asked by exact code; when IB doesn't list the option yet, the filings' own new-class line (`EX $0.1054`) or "Exercise price / Expiry date" fields are used, if they agree. A filed price is restated for any consolidation since. With neither, the code is reported as `NOT ADDED` (by cron mail for the first week) and retried daily.
+- **`DEFERRED` lines** are ordinary listings still on deferred settlement, except when the same company has a settled code with the same expiry; that line is temporary and is skipped.
+- **Company code changes** change the option codes too (LIB → EDO: LIBO → EDOO). The row, `endofday` and `endofmonth` move to the new code, and the pair is added to `symbol_changes`, which is how asx-web updates holdings and notes. Without a filing under the new code, IB must confirm it.
+- **Reused codes**: the ASX reissues option codes. If a company's earlier list lacks the code (or a filing proposes it as a new class) and the stored prices stop 90+ days before then, they belong to an earlier option and move to `endofday_former`.
+- **Cron**: weekdays 16:55, before `fetch_options_eod.py`. Safe to re-run.
+
 #### `fetch_options_ib.py --db <db>`
-Weekly warrant metadata refresh from IB Gateway. Queries by underlying symbol, matches results by `localSymbol`, updates expiry/strike/name in `asx_options`.
-- **Cron**: Sunday 6am AEST (`0 20 * * 6 UTC`)
+Weekly refresh of unexpired options from IB Gateway: looks each one up by its own code (`localSymbol`), updates expiry/strike/name in `asx_options`. About a minute. Looking up by company (`symbol=`) takes a minute or more per company, so don't go back to it.
+- **Cron**: Saturday 20:00 AEST
 - **Requires**: IB Gateway running on `127.0.0.1:4001`
 
 **Consolidation/split adjustment (Phase 3)**: After the IB fetch, the script automatically corrects exercise prices for any warrant whose underlying had a corporate event (consolidation or split) recorded in `corporate_events` after the warrant was last fetched. Formula: `new_exercise = old_exercise / ratio` (where `ratio < 1` for consolidations, `ratio > 1` for splits). Warrants successfully updated by IB in the same run are skipped — IB already provides the adjusted strike. `fetched_at` is updated on adjustment so the correction is not re-applied next run.
 
 #### `fetch_options_eod.py --db <db>`
 Captures warrant closing prices at end of each trading day. IB Gateway primary source; Markit API fallback for any IB misses. Stores prices in `endofday` table (same as equities).
-- **Cron**: Weekdays 4pm AEST (`0 6 * * 2-6 UTC`)
+- **Cron**: Weekdays 17:10 AEST
 - **Requires**: IB Gateway and/or `MARKIT_TOKEN` env var
 
 ### API
