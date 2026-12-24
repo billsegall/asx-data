@@ -33,9 +33,9 @@ else
     echo "==> Skipping pull (--skip-pull)"
 fi
 
-echo ""
-echo "==> Running predictions (GPU)..."
-python3 -m analysis.cli.run_predictions --db "$LOCAL_DB" --output-dir "$RESULTS_DIR"
+# The short trend, short squeeze and volume anomaly scores (run_predictions) were dropped on
+# 2026-12-24: their picks did no better than chance. The last lists, predictions_*.json, stay
+# in $RESULTS_DIR because asx-web still shows them.
 
 echo ""
 echo "==> Running correlation analysis (GPU)..."
@@ -128,7 +128,7 @@ if [[ $SKIP_PUSH -eq 0 ]]; then
     if ! rsync -avz "$RESULTS_DIR/" "$HARRI:$REMOTE_BASE/analysis/results/"; then
         echo "WARNING: push to $HARRI failed -- some result files may be stale." >&2
     fi
-    echo "==> Done. Results live at /api/analysis/signals etc."
+    echo "==> Done. Results live at /api/analysis/*."
 else
     echo "==> Skipping push (--skip-push)"
 fi

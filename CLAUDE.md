@@ -201,7 +201,7 @@ added to this module later needs the same non-volume-gated validity rule.
 
 ### CLI scripts (run from repo root)
 ```bash
-python -m analysis.cli.run_predictions --db stockdb/stockdb.db      # current signal scores
+python -m analysis.cli.run_predictions --db stockdb/stockdb.db      # current signal scores (by hand; not nightly since 2026-12-24)
 python -m analysis.cli.run_signals --db stockdb/stockdb.db          # signals on training data
 python -m analysis.cli.run_backtest --db stockdb/stockdb.db         # backtest all signals
 python -m analysis.cli.run_discovery --db stockdb/stockdb.db        # IC sweep (slow, ~30 min)

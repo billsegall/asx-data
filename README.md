@@ -440,6 +440,7 @@ Pairs tracked:
 - **Fundamentals** (`f_` factors): the weekly snapshot current on the day. Snapshots start 2026-03-17, so those backtests do too. Until 2026-12-23 today's figures were applied to every past date.
 - **Not handled**: only currently listed companies are tested (survivorship), which flatters results.
 - `FeatureMatrix`'s parquet cache key includes the row count and total of the prices and shorts, so filled or corrected history isn't hidden by an old cache. Only the newest set per split is kept (about 170 MB each).
+- **Short trend, short squeeze and volume anomaly scores** (`python3 -m analysis.cli.run_predictions`): dropped from the nightly `sync.sh` on 2026-12-24, because their top 50 did no better than similar stocks (March 2025 to December 2026, all differences small enough to be luck). The last `predictions_*.json` files, from 2026-12-23, are kept in `analysis/results/` for asx-web's `/signals/scores` page; running the command by hand replaces them.
 - The IC sweep (`python3 -m analysis.cli.run_discovery`, on the GPU machine) and `run_portfolio_backtest` are run by hand; last run 2026-12-23.
 
 ## Kronos Predictions
