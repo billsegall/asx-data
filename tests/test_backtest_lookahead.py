@@ -75,3 +75,15 @@ def test_feature_cache_keeps_only_the_newest_set_per_split(tmp_path):
     names = sorted(p.name.rsplit('_', 1)[0] for p in tmp_path.glob('*.parquet'))
     assert names == sorted(f'{n}_{s}' for n in ('close', 'open', 'high', 'low', 'volume', 'short_pct') for s in ('all', 'train'))
     assert (tmp_path / 'strategy_panel_x.pkl').exists()
+
+
+def test_short_trend_leaves_out_stocks_with_gaps():
+    """No slope used to sort last, making incomplete stocks the top scores."""
+    torch = pytest.importorskip('torch')
+    from analysis.signals.short_trend import ShortTrendSignal
+    days = torch.arange(25, dtype=torch.float32)
+    short = torch.stack([5 - days / 10, 5 + days / 10, 5 - days / 20])     # falling, rising, falling slower
+    short = torch.cat([short, short[:1]])
+    short[3, 15] = float('nan')                                             # falling, with a gap
+    last = ShortTrendSignal().compute({'short_pct': short}, torch.ones(4, 25, dtype=torch.bool))[:, -1]
+    assert last[:3].tolist() == [1.0, 0.0, 0.5] and torch.isnan(last[3])

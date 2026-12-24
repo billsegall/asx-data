@@ -26,4 +26,6 @@ class ShortTrendSignal(Signal):
         # Replace invalid with NaN
         signal[~short_mask] = float('nan')
         # Cross-sectional rank [0,1]
-        return cross_sectional_rank(signal, short_mask)
+        # A gap in the last 20 days leaves no slope. Leave those out: sorting puts NaN last,
+        # which made them the top scores (all of the top 50 on 22 Dec 2026).
+        return cross_sectional_rank(signal, short_mask & ~torch.isnan(signal))
